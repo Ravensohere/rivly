@@ -92,11 +92,11 @@
     --block-rose:     350 35% 90%;
 
     /* ── Gradients ── */
-    --gradient-calm:   linear-gradient(160deg, hsl(38 35% 96%) 0%, hsl(38 25% 95%) 50%, hsl(260 20% 96%) 100%);
+    --gradient-calm:   linear-gradient(160deg, hsl(38 35% 96%) 0%, hsl(38 25% 95%) 50%, hsl(210 20% 96%) 100%);
     --gradient-header: linear-gradient(180deg, hsl(38 30% 98%) 0%, hsl(38 35% 96% / 0.95) 100%);
     --gradient-orb:    radial-gradient(circle, hsl(235 35% 55% / 0.08) 0%, hsl(235 35% 55% / 0.02) 50%, transparent 70%);
-    --gradient-dusk:   linear-gradient(180deg, hsl(38 30% 95%) 0%, hsl(260 25% 92%) 50%, hsl(220 35% 90%) 100%);
-    --gradient-indigo: linear-gradient(135deg, hsl(235 35% 55%) 0%, hsl(260 35% 65%) 100%);
+    --gradient-dusk:   linear-gradient(180deg, hsl(38 30% 95%) 0%, hsl(210 25% 92%) 50%, hsl(220 35% 90%) 100%);
+    --gradient-indigo: linear-gradient(135deg, hsl(235 35% 55%) 0%, hsl(210 35% 65%) 100%);
 
     /* ── Shadows — ultra-soft, editorial ── */
     --shadow-soft:     0 2px 16px -4px hsl(230 20% 30% / 0.05);
@@ -143,7 +143,7 @@
     --secondary-foreground:  38 15% 85%;
     --muted:                 210 10% 18%;
     --muted-foreground:      210 10% 55%;
-    --accent:                28 70% 55%;
+    --accent:                28 70% 40%;
     --accent-foreground:     38 10% 95%;
 
     --destructive:             0 45% 45%;
@@ -165,11 +165,11 @@
     --block-mint:     170 25% 19%;
     --block-rose:     350 22% 21%;
 
-    --gradient-calm:   linear-gradient(160deg, hsl(230 22% 8%) 0%, hsl(230 20% 9%) 50%, hsl(260 16% 10%) 100%);
+    --gradient-calm:   linear-gradient(160deg, hsl(230 22% 8%) 0%, hsl(230 20% 9%) 50%, hsl(210 16% 10%) 100%);
     --gradient-header: linear-gradient(180deg, hsl(230 20% 11%) 0%, hsl(230 22% 8% / 0.95) 100%);
     --gradient-orb:    radial-gradient(circle, hsl(235 40% 62% / 0.07) 0%, hsl(235 40% 62% / 0.02) 50%, transparent 70%);
-    --gradient-dusk:   linear-gradient(180deg, hsl(230 26% 9%) 0%, hsl(260 22% 11%) 50%, hsl(220 32% 13%) 100%);
-    --gradient-indigo: linear-gradient(135deg, hsl(235 40% 62%) 0%, hsl(260 38% 70%) 100%);
+    --gradient-dusk:   linear-gradient(180deg, hsl(230 26% 9%) 0%, hsl(210 22% 11%) 50%, hsl(220 32% 13%) 100%);
+    --gradient-indigo: linear-gradient(135deg, hsl(235 40% 62%) 0%, hsl(210 38% 70%) 100%);
 
     --shadow-soft:     0 2px 16px -4px hsl(0 0% 0% / 0.22);
     --shadow-medium:   0 4px 28px -6px hsl(0 0% 0% / 0.32);
