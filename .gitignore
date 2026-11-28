@@ -176,3 +176,4 @@ worker.js
 generate-icon.js
 /*.png
 README.mdgit
+.worktrees/
