@@ -34,30 +34,33 @@ describe('NotchWidgets', () => {
     bridgeResult = false;
   });
 
-  it('renders nothing broken for an empty widget list', () => {
-    const { container } = render(<NotchWidgets widgets={[]} />);
-    expect(container.textContent).toBe('');
+  it('shows the whole-panel fallback, not a blank panel, for an empty widget list', () => {
+    render(<NotchWidgets widgets={[]} />);
+    expect(screen.getByText('Nothing to show right now.')).toBeInTheDocument();
   });
 
-  it('ignores unknown widget ids instead of crashing', () => {
-    const { container } = render(<NotchWidgets widgets={['not_a_real_widget']} />);
-    expect(container.textContent).toBe('');
+  it('ignores unknown widget ids and still shows the whole-panel fallback instead of crashing', () => {
+    render(<NotchWidgets widgets={['not_a_real_widget']} />);
+    expect(screen.getByText('Nothing to show right now.')).toBeInTheDocument();
   });
 
-  it('renders nothing for focus/upcoming_tasks before their data has loaded', () => {
+  it('renders nothing broken for focus/upcoming_tasks before their data has loaded (shows the fallback, not an error)', () => {
     render(<NotchWidgets widgets={['focus', 'upcoming_tasks']} />);
     expect(screen.queryByText(/undefined|NaN|error/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing to show right now.')).toBeInTheDocument();
   });
 
-  it('shows the focus widget once a session is active', () => {
+  it('shows the focus widget once a session is active, and hides the whole-panel fallback', () => {
     focusResult = { data: { intention: 'Write the report', duration_seconds: 1500, status: 'running' }, error: null, refresh: vi.fn() };
     render(<NotchWidgets widgets={['focus']} />);
     expect(screen.getByText('Write the report')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing to show right now.')).not.toBeInTheDocument();
   });
 
-  it('shows now_playing not at all when outside the Electron shell', () => {
+  it('shows now_playing not at all when outside the Electron shell, falling back to the whole-panel message', () => {
     bridgeResult = false;
     render(<NotchWidgets widgets={['now_playing']} />);
     expect(screen.queryByText(/—/)).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing to show right now.')).toBeInTheDocument();
   });
 });
