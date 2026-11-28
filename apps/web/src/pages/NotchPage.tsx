@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { useDesktopShell } from '@/hooks/useDesktopShell';
 import { useNotchConfig } from '@/hooks/useNotchConfig';
 import { NotchWidgets } from '@/components/notch/NotchWidgets';
+import { VoiceCaptureBar } from '@/components/notch/VoiceCaptureBar';
+import { localDesktop } from '@/lib/localDesktop';
 
 /**
  * The floating desktop pill, loaded directly inside Nova's Electron pill window (a later task
  * points `createWidgetWindow` at this route). Ambient state is a small dot — nothing fetched
- * yet. Hovering expands it to render the configured widgets; moving away collapses it again.
- * Running this route in a plain browser tab (no `window.bridge`) must never throw on
- * Electron-only IPC — voice capture (a later task) needs it, so this shows a clear message
- * instead of silently pretending to work.
+ * yet. Hovering expands it to render the configured widgets and the voice capture control;
+ * moving away collapses it again. Running this route in a plain browser tab (no `window.bridge`)
+ * must never throw on Electron-only IPC, so voice capture only mounts when the bridge is
+ * present and this shows a clear message instead of silently pretending to work otherwise.
  */
 export default function NotchPage() {
   const isDesktop = useDesktopShell();
@@ -28,6 +30,7 @@ export default function NotchPage() {
         <span>Rivly</span>
       </div>
       {expanded && <NotchWidgets widgets={widgets} />}
+      {expanded && isDesktop && <VoiceCaptureBar onSend={(text) => localDesktop.sendCommand(text)} />}
       {!isDesktop && <p className="text-[10px] text-muted-foreground">Voice capture: desktop app only.</p>}
     </div>
   );
