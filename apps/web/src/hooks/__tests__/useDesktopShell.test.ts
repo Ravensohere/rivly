@@ -14,7 +14,6 @@ describe('useDesktopShell', () => {
   });
 
   it('returns false when window.bridge is undefined', () => {
-    // @ts-expect-error test override
     delete (window as any).bridge;
     expect(renderHook(() => useDesktopShell()).result.current).toBe(false);
   });
