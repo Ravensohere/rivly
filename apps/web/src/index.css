@@ -64,9 +64,20 @@
     --muted:                 210 12% 92%;
     --muted-foreground:     230 10% 48%;
 
-    /* ── Accent: Warm Orange (secondary deliberate accent) ── */
-    --accent:               28 85% 68%;
-    --accent-foreground:    38 10% 15%;
+    /* ── Accent: Neutral Tint ──
+       Shared shadcn hover/focus token (hover:bg-accent on outline/ghost buttons,
+       focus:bg-accent on every dropdown/select/menu item, ~19 files) — must stay a quiet,
+       low-saturation tint close to its original role, not a vivid color, or every button
+       hover and menu focus in the app inherits whatever's chosen here. The deliberate vivid
+       accent lives in --accent-warm below, used only where that's actually wanted (e.g. the
+       "Active" time-block status badge in BlockDetailSheet.tsx). */
+    --accent:               220 14% 91%;
+    --accent-foreground:    230 15% 25%;
+
+    /* ── Accent (warm): the ONE deliberate vivid accent — use this token explicitly, never
+       the shared --accent above. Same contrast-safe values as the earlier accent fix. ── */
+    --accent-warm:               28 85% 68%;
+    --accent-warm-foreground:    38 10% 15%;
 
     --destructive:            0 45% 50%;
     --destructive-foreground: 38 35% 98%;
@@ -83,9 +94,12 @@
     --night-accent:      220 45% 60%;
     --night-muted:       220 25% 88%;
 
-    /* ── Time-Block pastels ── */
+    /* ── Time-Block pastels ──
+       block-lavender (Study) and block-sky (Work) are used side-by-side as category colors
+       (CategoryChips.tsx, TaskItem.tsx) and must read as distinct hues, not near-duplicates —
+       lavender moved to warm gold, well clear of sky's blue. ── */
     --block-sage:     165 28% 88%;
-    --block-lavender: 210 15% 88%;
+    --block-lavender:  45 38% 88%;
     --block-peach:     28 50% 90%;
     --block-sky:      210 40% 90%;
     --block-mint:     170 35% 88%;
@@ -143,8 +157,12 @@
     --secondary-foreground:  38 15% 85%;
     --muted:                 210 10% 18%;
     --muted-foreground:      210 10% 55%;
-    --accent:                28 70% 37%;
-    --accent-foreground:     38 10% 95%;
+    --accent:                220 14% 18%;
+    --accent-foreground:     38 15% 90%;
+
+    /* Same contrast-safe vivid orange values as the earlier dark-mode accent-contrast fix. */
+    --accent-warm:               28 70% 37%;
+    --accent-warm-foreground:    38 10% 95%;
 
     --destructive:             0 45% 45%;
     --destructive-foreground:  38 15% 90%;
@@ -159,7 +177,7 @@
     --night-muted:       230 22% 14%;
 
     --block-sage:     165 22% 19%;
-    --block-lavender: 210 12% 20%;
+    --block-lavender:  45 24% 20%;
     --block-peach:     28 30% 21%;
     --block-sky:      210 28% 21%;
     --block-mint:     170 25% 19%;
@@ -227,6 +245,19 @@
     min-height: -webkit-fill-available;
     display: flex;
     flex-direction: column;
+  }
+
+  /* Critical: NotchPage loads at /desktop/notch inside Nova's Electron pill window, created
+     with `transparent: true` so it floats as a pill shape rather than a rectangle. On Windows,
+     that transparency only holds when nothing in the loaded page paints an opaque
+     html/body/#root background — but html, body and #root all do above, for every other route.
+     NotchPage toggles this class on <body> only while it's mounted, so no other route's
+     background changes. */
+  html:has(body.notch-route),
+  body.notch-route,
+  body.notch-route #root {
+    background: transparent !important;
+    min-height: auto;
   }
 
   /* Main headings use Playfair Display */

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 
 // Same discipline as DesktopControlPage.test.tsx: stub the config hook and the widget-list
 // child so these tests exercise NotchPage's own ambient/hover/no-bridge logic, not the full
@@ -19,12 +19,24 @@ vi.mock('@/components/notch/NotchWidgets', () => ({
   ),
 }));
 
+// Same discipline: stub VoiceCaptureBar so the sticky-expand test below exercises only
+// NotchPage's own hover/sticky logic, not the real recorder/transcribe flow (that's
+// VoiceCaptureBar.test.tsx's job). Exposes a button to drive onStickyChange directly.
+let capturedOnStickyChange: ((sticky: boolean) => void) | null = null;
+vi.mock('@/components/notch/VoiceCaptureBar', () => ({
+  VoiceCaptureBar: ({ onStickyChange }: { onStickyChange?: (sticky: boolean) => void }) => {
+    capturedOnStickyChange = onStickyChange ?? null;
+    return <div data-testid="voice-capture-bar-stub" />;
+  },
+}));
+
 import NotchPage from '@/pages/NotchPage';
 
 describe('NotchPage', () => {
   beforeEach(() => {
     delete (window as any).bridge;
     notchConfigResult = { widgets: [], setWidgets: vi.fn() };
+    capturedOnStickyChange = null;
   });
 
   it('renders a desktop-only message when window.bridge is absent', () => {
@@ -52,6 +64,26 @@ describe('NotchPage', () => {
     fireEvent.mouseEnter(screen.getByTestId('notch-pill'));
     expect(screen.getByTestId('notch-widgets')).toHaveTextContent('focus,now_playing');
 
+    fireEvent.mouseLeave(screen.getByTestId('notch-pill'));
+    expect(screen.queryByTestId('notch-widgets')).not.toBeInTheDocument();
+  });
+
+  it('stays expanded on mouse-leave while VoiceCaptureBar reports sticky (recording/transcribing/unsent text)', () => {
+    (window as any).bridge = {};
+    notchConfigResult = { widgets: ['focus'], setWidgets: vi.fn() };
+    render(<NotchPage />);
+
+    fireEvent.mouseEnter(screen.getByTestId('notch-pill'));
+    expect(screen.getByTestId('notch-widgets')).toBeInTheDocument();
+
+    // Simulate VoiceCaptureBar reporting it's now sticky (e.g. mid-recording).
+    act(() => capturedOnStickyChange?.(true));
+    fireEvent.mouseLeave(screen.getByTestId('notch-pill'));
+    expect(screen.getByTestId('notch-widgets')).toBeInTheDocument();
+    expect(screen.getByTestId('voice-capture-bar-stub')).toBeInTheDocument();
+
+    // Once sticky clears (sent/discarded), a mouse-leave collapses it normally again.
+    act(() => capturedOnStickyChange?.(false));
     fireEvent.mouseLeave(screen.getByTestId('notch-pill'));
     expect(screen.queryByTestId('notch-widgets')).not.toBeInTheDocument();
   });

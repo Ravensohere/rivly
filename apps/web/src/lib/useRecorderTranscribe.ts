@@ -10,7 +10,7 @@
  * whisper — the audio must actually BE 16kHz already, which is why this encodes at exactly that
  * rate rather than leaving it at the mic's native rate (usually 44.1/48kHz).
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -73,6 +73,21 @@ export function useRecorderTranscribe(
   const ctxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const chunksRef = useRef<Float32Array[]>([]);
+
+  // Unmounting mid-recording previously leaked the open mic: the real stop() path (tracks
+  // stopped, AudioContext closed) only ran if the caller invoked stop() itself. With the notch
+  // panel no longer unmounting under VoiceCaptureBar's feet (see NotchPage's sticky guard) this
+  // is now a last-resort safety net rather than the normal path, but it still needs to exist —
+  // any other caller that unmounts while recording must not leave the OS recording indicator on.
+  useEffect(
+    () => () => {
+      processorRef.current?.disconnect();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      const ctx = ctxRef.current;
+      if (ctx && ctx.state !== 'closed') void ctx.close();
+    },
+    [],
+  );
 
   async function start() {
     if (recording) return;

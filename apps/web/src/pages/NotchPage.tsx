@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDesktopShell } from '@/hooks/useDesktopShell';
 import { useNotchConfig } from '@/hooks/useNotchConfig';
 import { NotchWidgets } from '@/components/notch/NotchWidgets';
@@ -9,23 +9,105 @@ import { localDesktop } from '@/lib/localDesktop';
  * The floating desktop pill, loaded directly inside Nova's Electron pill window (a later task
  * points `createWidgetWindow` at this route). Ambient state is a small dot — nothing fetched
  * yet. Hovering expands it to render the configured widgets and the voice capture control;
- * moving away collapses it again. Running this route in a plain browser tab (no `window.bridge`)
- * must never throw on Electron-only IPC, so voice capture only mounts when the bridge is
- * present and this shows a clear message instead of silently pretending to work otherwise.
+ * moving away collapses it again, unless `sticky` (an in-progress recording/transcription or an
+ * unsent edited transcript) says otherwise. Running this route in a plain browser tab (no
+ * `window.bridge`) must never throw on Electron-only IPC, so voice capture only mounts when the
+ * bridge is present and this shows a clear message instead of silently pretending to work
+ * otherwise.
  */
 export default function NotchPage() {
   const isDesktop = useDesktopShell();
   const { widgets } = useNotchConfig();
-  const [expanded, setExpanded] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  // Critical 4: a stray cursor move must never unmount VoiceCaptureBar mid-recording (discards
+  // the user's unsent transcript and leaks an open mic — useRecorderTranscribe has its own
+  // unmount cleanup for that, but only if it doesn't unmount at all while it matters). The panel
+  // stays expanded while sticky, regardless of hover state.
+  const [sticky, setSticky] = useState(false);
+  const expanded = hovering || sticky;
+  const pillRef = useRef<HTMLDivElement>(null);
+
+  // Critical 1: the real pill is a small, fixed-size (`resizable: false`) Electron window — it
+  // never grows to fit this page's CSS on its own. Measure the actual rendered box and tell the
+  // shell to resize the real OS window to match, debounced so layout churn (async widget data
+  // arriving, the transcript textarea appearing) doesn't spam IPC with every intermediate frame.
+  useEffect(() => {
+    if (!isDesktop || !pillRef.current) return;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        window.bridge?.setWidgetSize(Math.ceil(width), Math.ceil(height));
+      }, 50);
+    });
+    observer.observe(pillRef.current);
+    return () => {
+      if (debounce) clearTimeout(debounce);
+      observer.disconnect();
+    };
+  }, [isDesktop]);
+
+  // Critical 2: the pill is frameless and not draggable via CSS (`-webkit-app-region: drag`
+  // broke click handling on it in the companion Electron app — see its main.ts), so the
+  // renderer tracks its own mousedown/mousemove/mouseup and forwards screen-space deltas.
+  const dragLastRef = useRef<{ x: number; y: number } | null>(null);
+
+  const onDragMove = useCallback((e: MouseEvent) => {
+    const last = dragLastRef.current;
+    if (!last) return;
+    const dx = e.screenX - last.x;
+    const dy = e.screenY - last.y;
+    dragLastRef.current = { x: e.screenX, y: e.screenY };
+    if (dx !== 0 || dy !== 0) window.bridge?.dragWindowBy(dx, dy);
+  }, []);
+
+  const onDragUp = useCallback(() => {
+    dragLastRef.current = null;
+    window.removeEventListener('mousemove', onDragMove);
+    window.removeEventListener('mouseup', onDragUp);
+  }, [onDragMove]);
+
+  const onAmbientMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      if (!isDesktop || e.button !== 0) return;
+      dragLastRef.current = { x: e.screenX, y: e.screenY };
+      window.addEventListener('mousemove', onDragMove);
+      window.addEventListener('mouseup', onDragUp);
+    },
+    [isDesktop, onDragMove, onDragUp],
+  );
+
+  useEffect(
+    () => () => {
+      window.removeEventListener('mousemove', onDragMove);
+      window.removeEventListener('mouseup', onDragUp);
+    },
+    [onDragMove, onDragUp],
+  );
+
+  // Critical 3: the pill window is created transparent — Electron transparency on Windows only
+  // holds when nothing in the loaded page paints an opaque html/body/#root background, but
+  // index.css sets an opaque gradient background for every other route. Scoping this to a class
+  // toggled only while this route is mounted keeps every other route's background untouched.
+  useEffect(() => {
+    document.body.classList.add('notch-route');
+    return () => document.body.classList.remove('notch-route');
+  }, []);
 
   return (
     <div
+      ref={pillRef}
       data-testid="notch-pill"
       className="w-fit rounded-full bg-background/90 border border-border px-3 py-1.5 flex flex-col gap-2"
-      onMouseEnter={() => setExpanded(true)}
-      onMouseLeave={() => setExpanded(false)}
+      onMouseEnter={() => setHovering(true)}
+      onMouseLeave={() => setHovering(false)}
     >
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div
+        className="flex items-center gap-2 text-xs text-muted-foreground cursor-move"
+        onMouseDown={onAmbientMouseDown}
+      >
         <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
         <span>Rivly</span>
       </div>
@@ -35,6 +117,7 @@ export default function NotchPage() {
           onSend={async (text) => {
             await localDesktop.sendCommand(text);
           }}
+          onStickyChange={setSticky}
         />
       )}
       {!isDesktop && <p className="text-[10px] text-muted-foreground">Voice capture: desktop app only.</p>}

@@ -32,6 +32,8 @@ export function useNotchConfig(): { widgets: string[]; setWidgets: (widgets: str
     };
   }, []);
 
+  // Intentionally not wired to any UI yet — there is no widget-customization screen in this
+  // milestone; it's exposed here ready for a future task to build one against.
   const setWidgets = useCallback(async (next: string[]) => {
     const res = await desktopCall<NotchWidgetsResponse>(ctx, {
       method: 'PUT',

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRecorderTranscribe } from '@/lib/useRecorderTranscribe';
 import { localDesktop } from '@/lib/localDesktop';
 import { Button } from '@/components/ui/button';
@@ -14,19 +14,39 @@ import { Mic, Send, X } from 'lucide-react';
  * replaces (not appends to) any pending unsent edited text, and only the explicit confirm
  * button calls `onSend`.
  */
-export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void | Promise<void> }) {
+export function VoiceCaptureBar({
+  onSend,
+  onStickyChange,
+}: {
+  onSend: (text: string) => void | Promise<void>;
+  /** Reports whether the parent notch should stay expanded regardless of hover state: while
+   * recording, transcribing, or holding an unsent edited transcript. Losing any of those to a
+   * stray mouse-leave would silently discard the user's text and, if recording, leave the mic
+   * open with nothing to show for it. */
+  onStickyChange?: (sticky: boolean) => void;
+}) {
   const [transcript, setTranscript] = useState('');
   const [editing, setEditing] = useState(false);
   const [emptyNotice, setEmptyNotice] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [transcribeError, setTranscribeError] = useState<string | null>(null);
 
-  // Wraps localDesktop.transcribe so the empty-result case (nothing recognizable in the
-  // recording) can show feedback here. The hook itself only calls onTranscript when non-empty.
+  // Wraps localDesktop.transcribe so both the empty-result case (nothing recognizable in the
+  // recording) and transcription itself failing (e.g. backend unreachable) show feedback here —
+  // the hook itself only calls onTranscript when the result is non-empty, and otherwise has no
+  // way to report either outcome back to the user.
   const transcribe = useCallback(async (wavBlob: Blob) => {
-    const result = await localDesktop.transcribe(wavBlob);
-    setEmptyNotice(!result.text.trim());
-    return result;
+    try {
+      const result = await localDesktop.transcribe(wavBlob);
+      setEmptyNotice(!result.text.trim());
+      setTranscribeError(null);
+      return result;
+    } catch (e) {
+      setTranscribeError(e instanceof Error ? e.message : String(e));
+      setEmptyNotice(false);
+      return { text: '' };
+    }
   }, []);
 
   const onTranscript = useCallback((text: string) => {
@@ -38,11 +58,26 @@ export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void | P
 
   const recorder = useRecorderTranscribe(onTranscript, transcribe);
 
+  const sticky = recorder.recording || recorder.busy || (editing && transcript.trim().length > 0);
+  useEffect(() => onStickyChange?.(sticky), [sticky, onStickyChange]);
+
+  // The pill window defaults to focusable: false so global-hotkey dictation never steals OS
+  // focus from whatever app the user was typing into. The transcript textarea needs real
+  // keyboard focus to be editable, so toggle it on only while editing and back off when done
+  // (including on unmount, so this never leaves the real window stuck focusable).
+  useEffect(() => {
+    window.bridge?.setFocusable?.(editing);
+    return () => {
+      if (editing) window.bridge?.setFocusable?.(false);
+    };
+  }, [editing]);
+
   function toggleRecord() {
     if (recorder.recording) {
       recorder.stop();
     } else {
       setEmptyNotice(false);
+      setTranscribeError(null);
       recorder.start();
     }
   }
@@ -77,6 +112,7 @@ export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void | P
     setEditing(false);
     setEmptyNotice(false);
     setSendError(null);
+    setTranscribeError(null);
   }
 
   return (
@@ -99,6 +135,10 @@ export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void | P
 
       {emptyNotice && (
         <p className="text-xs text-destructive">Didn't catch that. Try recording again.</p>
+      )}
+
+      {transcribeError && (
+        <p className="text-xs text-destructive">Couldn't transcribe: {transcribeError}</p>
       )}
 
       {editing && (

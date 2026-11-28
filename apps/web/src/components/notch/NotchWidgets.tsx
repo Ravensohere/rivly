@@ -20,9 +20,13 @@ interface NotchTask {
 }
 
 interface NowPlayingTrack {
-  title: string;
-  artist: string;
+  // Optional, matching the real preload contract (companion app's preload.ts NowPlayingSession)
+  // — there is no backend fallback to paper over a missing title/artist here.
+  title?: string;
+  artist?: string;
   thumbnail?: string;
+  // Real values: "closed" | "opened" | "changing" | "stopped" | "playing" | "paused" — "closed"
+  // and "stopped" both mean nothing worth showing, same as no session at all.
   playbackStatus: string;
 }
 
@@ -114,15 +118,18 @@ function NowPlayingWidget({ onRenderChange }: WidgetProps) {
     return onNowPlaying(setTrack);
   }, [isDesktop]);
 
-  const hasContent = isDesktop && !!track;
+  // "closed"/"stopped" mean nothing is playing — treat that as no content, same as no session,
+  // rather than rendering a stale or blank-looking row. A session with no title is likewise
+  // nothing worth showing (matches the "render nothing" convention the other widgets use,
+  // rather than a placeholder like "Unknown track").
+  const isPlaying = track?.playbackStatus !== 'closed' && track?.playbackStatus !== 'stopped';
+  const hasContent = isDesktop && !!track && isPlaying && !!track.title;
   useEffect(() => onRenderChange(hasContent), [hasContent, onRenderChange]);
-  if (!hasContent) return null;
+  if (!hasContent || !track) return null;
   return (
     <div className="flex items-center gap-2 text-xs">
       <Music className="w-3.5 h-3.5 text-primary shrink-0" />
-      <span className="truncate">
-        {track!.title} — {track!.artist}
-      </span>
+      <span className="truncate">{track.artist ? `${track.title} · ${track.artist}` : track.title}</span>
     </div>
   );
 }

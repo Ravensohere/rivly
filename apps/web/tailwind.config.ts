@@ -44,6 +44,13 @@ export default {
           DEFAULT: "hsl(var(--accent))",
           foreground: "hsl(var(--accent-foreground))",
         },
+        // The ONE deliberate vivid accent — distinct from the neutral shared `accent` token
+        // above (hover/focus states on buttons and menu items), so it doesn't inherit whatever
+        // that stays. See index.css for the token definitions.
+        "accent-warm": {
+          DEFAULT: "hsl(var(--accent-warm))",
+          foreground: "hsl(var(--accent-warm-foreground))",
+        },
         popover: {
           DEFAULT: "hsl(var(--popover))",
           foreground: "hsl(var(--popover-foreground))",

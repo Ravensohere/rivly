@@ -88,4 +88,50 @@ describe('VoiceCaptureBar', () => {
     expect(screen.getByDisplayValue('deploy the app')).toBeInTheDocument();
     expect(onSend).toHaveBeenCalledWith('deploy the app');
   });
+
+  it('shows an error instead of silently going idle when transcription itself throws', async () => {
+    transcribeMock.mockRejectedValueOnce(new Error('backend unreachable'));
+    render(<VoiceCaptureBar onSend={vi.fn()} />);
+    // The real hook's stop() calls this component's `transcribe` wrapper and awaits it — it
+    // must never throw out of that await, or the mic button silently returns to idle instead of
+    // showing anything (finding 8: distinct from the already-handled empty-transcription case).
+    await act(async () => {
+      const result = await capturedTranscribe!(new Blob());
+      expect(result.text).toBe('');
+    });
+    expect(await screen.findByText(/couldn.t transcribe.*backend unreachable/i)).toBeInTheDocument();
+    expect(screen.queryByText(/didn.t catch that/i)).not.toBeInTheDocument();
+  });
+
+  it('reports sticky while holding an unsent transcript, and clears it on send/discard', async () => {
+    transcribeMock.mockResolvedValueOnce({ text: 'remind me later', mode: 'clean' });
+    const onStickyChange = vi.fn();
+    render(<VoiceCaptureBar onSend={vi.fn()} onStickyChange={onStickyChange} />);
+    expect(onStickyChange).toHaveBeenCalledWith(false);
+
+    await act(async () => {
+      await finishRecording();
+    });
+    expect(onStickyChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /discard/i }));
+    expect(onStickyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('toggles window.bridge.setFocusable on while the transcript is editable and off once done', async () => {
+    transcribeMock.mockResolvedValueOnce({ text: 'add a task', mode: 'clean' });
+    const setFocusable = vi.fn();
+    (window as any).bridge = { setFocusable };
+    render(<VoiceCaptureBar onSend={vi.fn()} />);
+
+    await act(async () => {
+      await finishRecording();
+    });
+    expect(setFocusable).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /discard/i }));
+    expect(setFocusable).toHaveBeenLastCalledWith(false);
+
+    delete (window as any).bridge;
+  });
 });

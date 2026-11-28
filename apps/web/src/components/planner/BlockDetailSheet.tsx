@@ -126,7 +126,9 @@ export function BlockDetailSheet({
       case 'completed':
         return { icon: Sparkles, label: 'Completed', className: 'bg-primary/15 text-primary' };
       case 'active':
-        return { icon: Clock, label: 'Active', className: 'bg-accent text-accent-foreground' };
+        // The one deliberate vivid accent — an active block happening right now is the single
+        // spot meant to stand out this way, not the shared --accent hover/focus token.
+        return { icon: Clock, label: 'Active', className: 'bg-accent-warm text-accent-warm-foreground' };
       case 'missed':
         return { icon: AlertTriangle, label: 'Missed', className: 'bg-destructive/15 text-destructive' };
       default:

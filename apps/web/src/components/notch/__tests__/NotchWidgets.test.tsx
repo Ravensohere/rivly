@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 // usePolled's own polling/fetch behavior is covered elsewhere (it's shared with OfficePanel);
@@ -62,5 +62,48 @@ describe('NotchWidgets', () => {
     render(<NotchWidgets widgets={['now_playing']} />);
     expect(screen.queryByText(/—/)).not.toBeInTheDocument();
     expect(screen.getByText('Nothing to show right now.')).toBeInTheDocument();
+  });
+
+  describe('now_playing (finding 5: optional title/artist, non-playing statuses)', () => {
+    afterEach(() => {
+      delete (window as any).bridge;
+    });
+
+    function setNowPlaying(session: Record<string, unknown> | null) {
+      bridgeResult = true;
+      (window as any).bridge = {
+        onNowPlaying: (cb: (s: unknown) => void) => {
+          cb(session);
+          return () => {};
+        },
+      };
+    }
+
+    it('shows title and artist joined when both are present', () => {
+      setNowPlaying({ title: 'Clair de Lune', artist: 'Debussy', playbackStatus: 'playing' });
+      render(<NotchWidgets widgets={['now_playing']} />);
+      expect(screen.getByText('Clair de Lune · Debussy')).toBeInTheDocument();
+    });
+
+    it('drops the artist line entirely when artist is absent, without printing "undefined"', () => {
+      setNowPlaying({ title: 'Some Podcast Episode', playbackStatus: 'playing' });
+      render(<NotchWidgets widgets={['now_playing']} />);
+      expect(screen.getByText('Some Podcast Episode')).toBeInTheDocument();
+      expect(screen.queryByText(/undefined/i)).not.toBeInTheDocument();
+    });
+
+    it('shows nothing (falls back to the whole-panel message) when there is no title at all', () => {
+      setNowPlaying({ artist: 'Unknown Artist', playbackStatus: 'playing' });
+      render(<NotchWidgets widgets={['now_playing']} />);
+      expect(screen.getByText('Nothing to show right now.')).toBeInTheDocument();
+      expect(screen.queryByText(/undefined/i)).not.toBeInTheDocument();
+    });
+
+    it.each(['closed', 'stopped'])('treats playbackStatus %s as no content, same as no session', (playbackStatus) => {
+      setNowPlaying({ title: 'Clair de Lune', artist: 'Debussy', playbackStatus });
+      render(<NotchWidgets widgets={['now_playing']} />);
+      expect(screen.queryByText(/Clair de Lune/)).not.toBeInTheDocument();
+      expect(screen.getByText('Nothing to show right now.')).toBeInTheDocument();
+    });
   });
 });
