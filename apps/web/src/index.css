@@ -57,16 +57,16 @@
     --warning:               38 92% 50%;
     --warning-foreground:    38 60% 12%;
 
-    /* ── Secondary: Lavender Mist ── */
-    --secondary:            260 30% 94%;
-    --secondary-foreground: 260 20% 40%;
+    /* ── Secondary: Neutral Warm (glass surface) ── */
+    --secondary:            38 15% 94%;
+    --secondary-foreground: 230 12% 35%;
 
-    --muted:                 38 20% 92%;
+    --muted:                 210 12% 92%;
     --muted-foreground:     230 10% 48%;
 
-    /* ── Accent: Soft Lavender ── */
-    --accent:               260 25% 92%;
-    --accent-foreground:    260 25% 45%;
+    /* ── Accent: Warm Orange (secondary deliberate accent) ── */
+    --accent:               28 85% 68%;
+    --accent-foreground:    38 10% 15%;
 
     --destructive:            0 45% 50%;
     --destructive-foreground: 38 35% 98%;
@@ -85,7 +85,7 @@
 
     /* ── Time-Block pastels ── */
     --block-sage:     165 28% 88%;
-    --block-lavender: 260 35% 90%;
+    --block-lavender: 210 15% 88%;
     --block-peach:     28 50% 90%;
     --block-sky:      210 40% 90%;
     --block-mint:     170 35% 88%;
@@ -115,8 +115,8 @@
     --sidebar-foreground:       230 12% 35%;
     --sidebar-primary:          235 35% 55%;
     --sidebar-primary-foreground: 38 35% 98%;
-    --sidebar-accent:           260 25% 94%;
-    --sidebar-accent-foreground: 230 12% 35%;
+    --sidebar-accent:           28 85% 88%;
+    --sidebar-accent-foreground: 38 10% 15%;
     --sidebar-border:            38 18% 88%;
     --sidebar-ring:             235 35% 55%;
   }
@@ -139,12 +139,12 @@
     --warning:                38 95% 55%;
     --warning-foreground:     38 60% 10%;
 
-    --secondary:             260 22% 17%;
-    --secondary-foreground:  260 20% 85%;
-    --muted:                 230 18% 15%;
-    --muted-foreground:      230 10% 55%;
-    --accent:                260 22% 19%;
-    --accent-foreground:     260 25% 78%;
+    --secondary:             38 12% 20%;
+    --secondary-foreground:  38 15% 85%;
+    --muted:                 210 10% 18%;
+    --muted-foreground:      210 10% 55%;
+    --accent:                28 70% 55%;
+    --accent-foreground:     38 10% 95%;
 
     --destructive:             0 45% 45%;
     --destructive-foreground:  38 15% 90%;
@@ -159,7 +159,7 @@
     --night-muted:       230 22% 14%;
 
     --block-sage:     165 22% 19%;
-    --block-lavender: 260 22% 21%;
+    --block-lavender: 210 12% 20%;
     --block-peach:     28 30% 21%;
     --block-sky:      210 28% 21%;
     --block-mint:     170 25% 19%;
@@ -185,8 +185,8 @@
     --sidebar-foreground:        38 12% 85%;
     --sidebar-primary:          235 40% 62%;
     --sidebar-primary-foreground: 230 22% 8%;
-    --sidebar-accent:           260 20% 17%;
-    --sidebar-accent-foreground: 38 12% 85%;
+    --sidebar-accent:           28 70% 30%;
+    --sidebar-accent-foreground: 38 15% 90%;
     --sidebar-border:           230 18% 17%;
     --sidebar-ring:             235 40% 62%;
   }
