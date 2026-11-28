@@ -96,10 +96,12 @@
 
     /* ── Time-Block pastels ──
        block-lavender (Study) and block-sky (Work) are used side-by-side as category colors
-       (CategoryChips.tsx, TaskItem.tsx) and must read as distinct hues, not near-duplicates —
-       lavender moved to warm gold, well clear of sky's blue. ── */
+       (CategoryChips.tsx, TaskItem.tsx) and must read as distinct hues, not near-duplicates.
+       An earlier fix moved lavender to warm gold (hue 45) to clear sky (210) but landed only
+       17° from block-peach (28), another color used in the same chip rows - fixed again by
+       moving lavender to hue 300 (violet), ~90° clear of both sky and peach. ── */
     --block-sage:     165 28% 88%;
-    --block-lavender:  45 38% 88%;
+    --block-lavender: 300 35% 90%;
     --block-peach:     28 50% 90%;
     --block-sky:      210 40% 90%;
     --block-mint:     170 35% 88%;
@@ -177,7 +179,7 @@
     --night-muted:       230 22% 14%;
 
     --block-sage:     165 22% 19%;
-    --block-lavender:  45 24% 20%;
+    --block-lavender: 300 20% 21%;
     --block-peach:     28 30% 21%;
     --block-sky:      210 28% 21%;
     --block-mint:     170 25% 19%;

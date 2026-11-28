@@ -34,9 +34,15 @@ export default function NotchPage() {
   useEffect(() => {
     if (!isDesktop || !pillRef.current) return;
     let debounce: ReturnType<typeof setTimeout> | null = null;
+    // contentRect excludes this element's own padding/border; borderBoxSize is what the element
+    // actually occupies on screen. The +10 matches App.tsx's `.app-shell` padding-top, an ancestor
+    // offset no ResizeObserver on this element alone can see.
+    const SHELL_TOP_OFFSET = 10;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
-      const { width, height } = entry.contentRect;
+      const box = entry.borderBoxSize?.[0];
+      const width = box ? box.inlineSize : entry.contentRect.width;
+      const height = (box ? box.blockSize : entry.contentRect.height) + SHELL_TOP_OFFSET;
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         window.bridge?.setWidgetSize(Math.ceil(width), Math.ceil(height));
