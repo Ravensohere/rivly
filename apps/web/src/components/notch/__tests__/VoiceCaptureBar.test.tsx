@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent } from '@testing-library/react';
 
 /**
  * Same discipline as DesktopControlPage.test.tsx: `useRecorderTranscribe` owns real mic capture
@@ -70,5 +70,22 @@ describe('VoiceCaptureBar', () => {
     // after both, the editable box shows only "second draft"
     expect(await screen.findByDisplayValue('second draft')).toBeInTheDocument();
     expect(screen.queryByDisplayValue(/first draft/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the transcript visible and shows an error when onSend rejects, instead of silently clearing it', async () => {
+    transcribeMock.mockResolvedValueOnce({ text: 'deploy the app', mode: 'clean' });
+    const onSend = vi.fn().mockRejectedValueOnce(new Error('desktop backend error: 500'));
+    render(<VoiceCaptureBar onSend={onSend} />);
+    await act(async () => {
+      await finishRecording();
+    });
+    expect(await screen.findByDisplayValue('deploy the app')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Send$/i }));
+
+    expect(await screen.findByText(/desktop backend error: 500/i)).toBeInTheDocument();
+    // the confirmed text must still be there for the user to retry or copy — never silently wiped
+    expect(screen.getByDisplayValue('deploy the app')).toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledWith('deploy the app');
   });
 });

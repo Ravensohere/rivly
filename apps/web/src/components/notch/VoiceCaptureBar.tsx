@@ -14,11 +14,12 @@ import { Mic, Send, X } from 'lucide-react';
  * replaces (not appends to) any pending unsent edited text, and only the explicit confirm
  * button calls `onSend`.
  */
-export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void }) {
+export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void | Promise<void> }) {
   const [transcript, setTranscript] = useState('');
   const [editing, setEditing] = useState(false);
   const [emptyNotice, setEmptyNotice] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
 
   // Wraps localDesktop.transcribe so the empty-result case (nothing recognizable in the
   // recording) can show feedback here. The hook itself only calls onTranscript when non-empty.
@@ -32,6 +33,7 @@ export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void }) 
     setTranscript(text); // replace, never append, so an old unsent draft can't linger
     setEditing(true);
     setEmptyNotice(false);
+    setSendError(null);
   }, []);
 
   const recorder = useRecorderTranscribe(onTranscript, transcribe);
@@ -56,10 +58,15 @@ export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void }) 
     const text = transcript.trim();
     if (!text || sending) return;
     setSending(true);
+    setSendError(null);
     try {
-      onSend(text);
+      await onSend(text);
+      // Only clear the transcript and close editing on confirmed success — on failure the
+      // user's reviewed text must stay put, matching DesktopControlPage.tsx's send().
       setTranscript('');
       setEditing(false);
+    } catch (e) {
+      setSendError(e instanceof Error ? e.message : String(e));
     } finally {
       setSending(false);
     }
@@ -69,6 +76,7 @@ export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void }) 
     setTranscript('');
     setEditing(false);
     setEmptyNotice(false);
+    setSendError(null);
   }
 
   return (
@@ -113,6 +121,7 @@ export function VoiceCaptureBar({ onSend }: { onSend: (text: string) => void }) 
               Discard
             </Button>
           </div>
+          {sendError && <p className="text-xs text-destructive">{sendError}</p>}
         </div>
       )}
     </div>

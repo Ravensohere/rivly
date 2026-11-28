@@ -30,7 +30,13 @@ export default function NotchPage() {
         <span>Rivly</span>
       </div>
       {expanded && <NotchWidgets widgets={widgets} />}
-      {expanded && isDesktop && <VoiceCaptureBar onSend={(text) => localDesktop.sendCommand(text)} />}
+      {expanded && isDesktop && (
+        <VoiceCaptureBar
+          onSend={async (text) => {
+            await localDesktop.sendCommand(text);
+          }}
+        />
+      )}
       {!isDesktop && <p className="text-[10px] text-muted-foreground">Voice capture: desktop app only.</p>}
     </div>
   );
