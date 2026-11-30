@@ -44,7 +44,7 @@ export function LiveTerminal({
       // terminal (connected, nothing new to print yet) looks visually identical to a broken one.
       // Runs once per socket (this effect creates exactly one socket per mount/dep-change), not on
       // every reconnect attempt - there is no reconnect logic here.
-      term.writeln('\x1b[90m— attached; no scrollback replay, press Enter to redraw the prompt —\x1b[0m');
+      term.writeln('\x1b[90m(attached; no scrollback replay, press Enter to redraw the prompt)\x1b[0m');
     };
     const onMessage = (ev: MessageEvent) => {
       let msg: any;
