@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { desktopCall, DesktopContext } from '@/lib/desktopApi';
 import { SlidersHorizontal } from 'lucide-react';
+import { SectionCard } from '@/components/desktop-settings/SectionCard';
 
 // Always-local, same as ApprovedFoldersSection.tsx/DictionarySection.tsx: this settings screen
 // only exists inside the Electron shell today, so there is no pairing/cloud mode to resolve.
@@ -73,14 +74,3 @@ export default function WidgetAppearanceSection() {
   );
 }
 
-function SectionCard({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="w-full rounded-2xl border border-border bg-card/40 p-4 flex flex-col gap-3">
-      <p className="font-bold flex items-center gap-2 text-sm">
-        {icon}
-        {title}
-      </p>
-      {children}
-    </div>
-  );
-}

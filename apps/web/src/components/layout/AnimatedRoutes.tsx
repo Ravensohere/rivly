@@ -30,6 +30,7 @@ const MobileAppPage = lazy(() => import('@/pages/MobileAppPage'));
 const LandingPage = lazy(() => import('@/pages/LandingPage'));
 const DesktopControlPage = lazy(() => import('@/pages/DesktopControlPage'));
 const NotchPage = lazy(() => import('@/pages/NotchPage'));
+const DesktopSettingsPage = lazy(() => import('@/pages/DesktopSettingsPage'));
 
 export function AnimatedRoutes() {
   const location = useLocation();
@@ -103,6 +104,7 @@ export function AnimatedRoutes() {
           {/* Public on purpose, same as /desktop: this is the Electron pill's own window content,
               loaded same-machine against Nova's local backend — no Supabase session involved. */}
           <Route path="/desktop/notch" element={<NotchPage />} />
+          <Route path="/desktop/settings" element={<DesktopSettingsPage />} />
 
           {/* Catch-all */}
           <Route path="*" element={<NotFound />} />

@@ -10,6 +10,7 @@ import { SentRepliesList } from '@/components/inbox/SentRepliesList';
 import { useGoogleCalendarSimple } from '@/hooks/useGoogleCalendarSimple';
 import { api } from '@/lib/api';
 import { useAuthContext } from '@/contexts/AuthContext';
+import { SectionCard } from '@/components/desktop-settings/SectionCard';
 
 /** Office-assistant control surface: everything the Assistant tab can only do by typing a
  * sentence, as direct controls instead — mail/meeting check-ins, tasks, lists, focus, learned
@@ -90,17 +91,6 @@ function SentRepliesCard() {
   );
 }
 
-function SectionCard({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="w-full rounded-2xl border border-border bg-card/40 p-4 flex flex-col gap-3">
-      <p className="font-bold flex items-center gap-2 text-sm">
-        {icon}
-        {title}
-      </p>
-      {children}
-    </div>
-  );
-}
 
 interface CheckinConfig {
   enabled: boolean;
