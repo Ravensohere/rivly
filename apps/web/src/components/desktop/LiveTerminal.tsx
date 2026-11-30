@@ -60,12 +60,20 @@ export function LiveTerminal({
     socket.addEventListener('close', onClose);
     socket.addEventListener('error', onError);
 
-    const onData = (data: string) => socket.send(JSON.stringify({ type: 'write', paneId, data }));
+    // ResizeObserver fires once immediately on observe(), and a user can type, before the socket
+    // has actually reached OPEN - sending on a CONNECTING socket throws InvalidStateError, so every
+    // send() site guards on readyState rather than relying on connectionState (set via React state,
+    // not necessarily flushed yet when these fire).
+    const onData = (data: string) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'write', paneId, data }));
+    };
     term.onData(onData);
 
     const resizeObserver = new ResizeObserver(() => {
       fit.fit();
-      socket.send(JSON.stringify({ type: 'resize', paneId, cols: term.cols, rows: term.rows }));
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'resize', paneId, cols: term.cols, rows: term.rows }));
+      }
     });
     if (containerRef.current) resizeObserver.observe(containerRef.current);
 
@@ -87,12 +95,14 @@ export function LiveTerminal({
         ? 'Terminal host unreachable.'
         : exited
           ? 'Terminal exited'
-          : null;
+          : connectionState === 'closed'
+            ? 'Connection to terminal host lost.'
+            : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       {statusText && (
-        <span style={{ fontSize: 11, color: '#8b93a7' }}>{statusText}</span>
+        <span role="status" aria-live="polite" style={{ fontSize: 11, color: '#8b93a7' }}>{statusText}</span>
       )}
       <div ref={containerRef} data-testid="live-terminal" style={{ height: 320, padding: 4 }} />
     </div>
