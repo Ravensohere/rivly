@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 export type AvatarState = 'idle' | 'listening' | 'processing' | 'error';
 
-type EyeShape = 'pill' | 'round' | 'almond';
+export type EyeShape = 'pill' | 'round' | 'almond';
 const EYE_SHAPES: Record<EyeShape, number | string> = { pill: 8, round: 16, almond: '50% 50% 35% 35%' };
 
 const KEYFRAMES = `

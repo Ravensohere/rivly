@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDesktopShell } from '@/hooks/useDesktopShell';
 import { useNotchConfig } from '@/hooks/useNotchConfig';
+import { useNotchAppearance } from '@/hooks/useNotchAppearance';
 import { NotchWidgets } from '@/components/notch/NotchWidgets';
 import { VoiceCaptureBar, type VoiceCaptureHandle } from '@/components/notch/VoiceCaptureBar';
 import { NotchAvatar, type AvatarState } from '@/components/notch/NotchAvatar';
@@ -19,6 +20,7 @@ import { localDesktop } from '@/lib/localDesktop';
 export default function NotchPage() {
   const isDesktop = useDesktopShell();
   const { widgets } = useNotchConfig();
+  const { eyeColor, eyeShape } = useNotchAppearance();
   const [hovering, setHovering] = useState(false);
   // Critical 4: a stray cursor move must never unmount VoiceCaptureBar mid-recording (discards
   // the user's unsent transcript and leaks an open mic — useRecorderTranscribe has its own
@@ -137,7 +139,7 @@ export default function NotchPage() {
         onMouseDown={onAmbientMouseDown}
         onClick={() => isDesktop && voiceRef.current?.toggleRecord()}
       >
-        <NotchAvatar state={avatarState} />
+        <NotchAvatar state={avatarState} eyeColor={eyeColor} shape={eyeShape} />
       </div>
       {expanded && <NotchWidgets widgets={widgets} />}
       {isDesktop && (

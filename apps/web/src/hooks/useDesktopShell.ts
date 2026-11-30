@@ -23,6 +23,10 @@ export interface DesktopBridge {
    * being dragged; `desktopCall` PUT /settings persists it for next launch. Matches the
    * companion app's preload.ts `widget:setOpacity` IPC handler. */
   setWidgetOpacity?: (opacity: number) => void;
+  /** Live-previews the notch avatar's eye color/shape immediately while a preset is being
+   * picked; `desktopCall` PUT /settings persists it for next launch. Matches the companion
+   * app's preload.ts `widget:setAppearance` IPC handler. */
+  setNotchAppearance?: (eyeColor: string, eyeShape: string) => void;
   /** The real global push-to-talk hotkey (RightAlt on this machine) - fires regardless of
    * whether the pill is hovered/expanded. */
   onHotkeyDown?: (callback: () => void) => () => void;
