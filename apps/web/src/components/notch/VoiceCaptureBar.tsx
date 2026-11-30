@@ -17,6 +17,7 @@ import { Mic, Send, X } from 'lucide-react';
 export function VoiceCaptureBar({
   onSend,
   onStickyChange,
+  onAvatarStateChange,
 }: {
   onSend: (text: string) => void | Promise<void>;
   /** Reports whether the parent notch should stay expanded regardless of hover state: while
@@ -24,6 +25,9 @@ export function VoiceCaptureBar({
    * stray mouse-leave would silently discard the user's text and, if recording, leave the mic
    * open with nothing to show for it. */
   onStickyChange?: (sticky: boolean) => void;
+  /** Drives the Nixi-style eye avatar in the ambient row: listening while recording, processing
+   * while transcribing, error on a transcribe/send failure, idle otherwise. */
+  onAvatarStateChange?: (state: 'idle' | 'listening' | 'processing' | 'error') => void;
 }) {
   const [transcript, setTranscript] = useState('');
   const [editing, setEditing] = useState(false);
@@ -60,6 +64,15 @@ export function VoiceCaptureBar({
 
   const sticky = recorder.recording || recorder.busy || (editing && transcript.trim().length > 0);
   useEffect(() => onStickyChange?.(sticky), [sticky, onStickyChange]);
+
+  const avatarState = recorder.recording
+    ? 'listening'
+    : recorder.busy
+      ? 'processing'
+      : transcribeError || sendError
+        ? 'error'
+        : 'idle';
+  useEffect(() => onAvatarStateChange?.(avatarState), [avatarState, onAvatarStateChange]);
 
   // The pill window defaults to focusable: false so global-hotkey dictation never steals OS
   // focus from whatever app the user was typing into. The transcript textarea needs real

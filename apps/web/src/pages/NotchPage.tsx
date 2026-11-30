@@ -3,6 +3,7 @@ import { useDesktopShell } from '@/hooks/useDesktopShell';
 import { useNotchConfig } from '@/hooks/useNotchConfig';
 import { NotchWidgets } from '@/components/notch/NotchWidgets';
 import { VoiceCaptureBar } from '@/components/notch/VoiceCaptureBar';
+import { NotchAvatar, type AvatarState } from '@/components/notch/NotchAvatar';
 import { localDesktop } from '@/lib/localDesktop';
 
 /**
@@ -24,6 +25,7 @@ export default function NotchPage() {
   // unmount cleanup for that, but only if it doesn't unmount at all while it matters). The panel
   // stays expanded while sticky, regardless of hover state.
   const [sticky, setSticky] = useState(false);
+  const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const expanded = hovering || sticky;
   const pillRef = useRef<HTMLDivElement>(null);
 
@@ -106,16 +108,19 @@ export default function NotchPage() {
     <div
       ref={pillRef}
       data-testid="notch-pill"
-      className="w-fit rounded-full bg-background/90 border border-border px-3 py-1.5 flex flex-col gap-2"
+      className={
+        expanded
+          ? 'w-fit rounded-3xl backdrop-blur-2xl bg-background/50 border border-white/10 shadow-xl px-4 py-3 flex flex-col gap-2'
+          : 'w-fit rounded-full backdrop-blur-xl bg-background/60 border border-border px-3 py-1.5 flex flex-col gap-2'
+      }
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
     >
       <div
-        className="flex items-center gap-2 text-xs text-muted-foreground cursor-move"
+        className="flex items-center justify-center cursor-move"
         onMouseDown={onAmbientMouseDown}
       >
-        <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
-        <span>Rivly</span>
+        <NotchAvatar state={avatarState} />
       </div>
       {expanded && <NotchWidgets widgets={widgets} />}
       {expanded && isDesktop && (
@@ -124,6 +129,7 @@ export default function NotchPage() {
             await localDesktop.sendCommand(text);
           }}
           onStickyChange={setSticky}
+          onAvatarStateChange={setAvatarState}
         />
       )}
       {!isDesktop && <p className="text-[10px] text-muted-foreground">Voice capture: desktop app only.</p>}
