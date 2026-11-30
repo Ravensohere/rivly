@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { desktopCall, DesktopContext } from '@/lib/desktopApi';
+import { LOCAL_DESKTOP_URL } from '@/lib/localDesktop';
+import { LiveTerminal } from '@/components/desktop/LiveTerminal';
 import { ArrowLeft, Check, GitBranch, Plus, Send, TerminalSquare, X } from 'lucide-react';
 
 export interface Pane {
@@ -79,11 +81,11 @@ const STATE_STYLE: Record<string, string> = {
 };
 
 export function TerminalsPanel({ ctx, shellConnected }: { ctx: DesktopContext; shellConnected: boolean | null }) {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Pane | null>(null);
   const panes = usePolled(() => desktopCall<Pane[]>(ctx, { method: 'GET', path: '/panes' }), 5000, selected === null);
 
   if (selected) {
-    return <PaneView ctx={ctx} callSign={selected} shellConnected={shellConnected} onBack={() => setSelected(null)} />;
+    return <PaneView ctx={ctx} pane={selected} shellConnected={shellConnected} onBack={() => setSelected(null)} />;
   }
 
   return (
@@ -102,7 +104,7 @@ export function TerminalsPanel({ ctx, shellConnected }: { ctx: DesktopContext; s
         <button
           key={pane.id}
           type="button"
-          onClick={() => setSelected(pane.call_sign)}
+          onClick={() => setSelected(pane)}
           className="rounded-2xl border border-border bg-card/40 p-3 text-sm flex items-center gap-3 text-left hover:bg-accent/40 transition-colors"
         >
           <span className={`w-2 h-2 rounded-full shrink-0 ${STATE_STYLE[pane.status] ?? 'bg-muted-foreground'}`} />
@@ -114,7 +116,7 @@ export function TerminalsPanel({ ctx, shellConnected }: { ctx: DesktopContext; s
           <span className="text-[10px] uppercase tracking-wide font-medium text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]">{pane.status}</span>
         </button>
       ))}
-      <NewPaneForm ctx={ctx} onCreated={(callSign) => setSelected(callSign)} />
+      <NewPaneForm ctx={ctx} onCreated={(pane) => setSelected(pane)} />
     </div>
   );
 }
@@ -128,7 +130,7 @@ function ShellBanner() {
   );
 }
 
-function NewPaneForm({ ctx, onCreated }: { ctx: DesktopContext; onCreated: (callSign: string) => void }) {
+function NewPaneForm({ ctx, onCreated }: { ctx: DesktopContext; onCreated: (pane: Pane) => void }) {
   const [open, setOpen] = useState(false);
   const [callSign, setCallSign] = useState('');
   const [projectPath, setProjectPath] = useState('');
@@ -147,7 +149,7 @@ function NewPaneForm({ ctx, onCreated }: { ctx: DesktopContext; onCreated: (call
       setOpen(false);
       setCallSign('');
       setProjectPath('');
-      onCreated(pane.call_sign);
+      onCreated(pane);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -198,15 +200,16 @@ interface GitStatus {
 
 function PaneView({
   ctx,
-  callSign,
+  pane,
   shellConnected,
   onBack,
 }: {
   ctx: DesktopContext;
-  callSign: string;
+  pane: Pane;
   shellConnected: boolean | null;
   onBack: () => void;
 }) {
+  const callSign = pane.call_sign;
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -234,6 +237,12 @@ function PaneView({
     60000,
     view === 'git' && diffPath !== null,
   );
+  // terminal-host runs on a fixed port alongside the local desktop backend; cloud mode has no
+  // equivalent yet (see MERGE_LOG.md), so LiveTerminal only applies in local mode. LOCAL_DESKTOP_URL
+  // is undefined when the app isn't running against a local backend at all - DesktopControlPage only
+  // ever sets ctx.mode to 'local' when it's set, but PaneView guards it anyway rather than rendering
+  // a garbage wsUrl.
+  const localWsUrl = ctx.mode === 'local' && LOCAL_DESKTOP_URL ? `ws://${new URL(LOCAL_DESKTOP_URL).hostname}:8766` : null;
 
   useEffect(() => {
     const el = outputRef.current;
@@ -284,32 +293,40 @@ function PaneView({
       {shellConnected === false && <ShellBanner />}
 
       {view === 'output' ? (
-        <>
-          <pre
-            ref={outputRef}
-            className="rounded-2xl border border-border bg-black/80 text-green-300 text-[11px] leading-snug p-3 h-64 overflow-auto whitespace-pre-wrap break-words"
-          >
-            {output.error
-              ? output.error
-              : output.data
-                ? output.data.lines.join('\n') || '(no output yet)'
-                : 'Loading…'}
-          </pre>
-          <div className="flex gap-2">
-            <Input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && send()}
-              placeholder={`Tell ${callSign} what to do`}
-              disabled={sending}
-              className="rounded-full"
-            />
-            <Button onClick={send} disabled={sending || !text.trim()} size="icon" className="rounded-full shrink-0">
-              <Send className="w-4 h-4" />
-            </Button>
-          </div>
-          {sendError && <p className="text-xs text-destructive">{sendError}</p>}
-        </>
+        ctx.mode === 'local' ? (
+          localWsUrl ? (
+            <LiveTerminal wsUrl={localWsUrl} paneId={pane.id} callSign={pane.call_sign} cliTool={pane.cli_tool} />
+          ) : (
+            <ShellBanner />
+          )
+        ) : (
+          <>
+            <pre
+              ref={outputRef}
+              className="rounded-2xl border border-border bg-black/80 text-green-300 text-[11px] leading-snug p-3 h-64 overflow-auto whitespace-pre-wrap break-words"
+            >
+              {output.error
+                ? output.error
+                : output.data
+                  ? output.data.lines.join('\n') || '(no output yet)'
+                  : 'Loading…'}
+            </pre>
+            <div className="flex gap-2">
+              <Input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && send()}
+                placeholder={`Tell ${callSign} what to do`}
+                disabled={sending}
+                className="rounded-full"
+              />
+              <Button onClick={send} disabled={sending || !text.trim()} size="icon" className="rounded-full shrink-0">
+                <Send className="w-4 h-4" />
+              </Button>
+            </div>
+            {sendError && <p className="text-xs text-destructive">{sendError}</p>}
+          </>
+        )
       ) : diffPath ? (
         <div className="flex flex-col gap-2">
           <button type="button" className="text-xs underline self-start" onClick={() => setDiffPath(null)}>
