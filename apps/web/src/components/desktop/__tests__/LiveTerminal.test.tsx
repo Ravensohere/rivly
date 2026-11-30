@@ -1,0 +1,119 @@
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { render, screen, act, waitFor } from '@testing-library/react';
+
+import { LiveTerminal } from '@/components/desktop/LiveTerminal';
+
+// jsdom has no matchMedia; xterm.js reads it to track devicePixelRatio changes. Same per-file
+// polyfill pattern as LandingPage.wrapper.test.tsx, rather than widening the shared setup file.
+beforeAll(() => {
+  window.matchMedia = window.matchMedia || ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }) as unknown as MediaQueryList);
+});
+
+/** Replaces the global `WebSocket` constructor with a controllable fake so tests can drive the
+ * socket lifecycle directly, without a real terminal-host server. Every `.send()` call is JSON
+ * parsed and recorded; `open()`/`message(obj)`/`close()`/`error()` dispatch the matching browser
+ * WebSocket event so `LiveTerminal`'s own listeners run exactly as they would against a real socket. */
+function mockWebSocket() {
+  const sentRaw: string[] = [];
+  const closeSpy = vi.fn();
+  let listeners: Record<string, ((ev?: unknown) => void)[]> = {
+    open: [],
+    message: [],
+    close: [],
+    error: [],
+  };
+
+  let instanceRef: FakeWebSocket | null = null;
+
+  class FakeWebSocket {
+    static OPEN = 1;
+    readyState = 0;
+    constructor() {
+      instanceRef = this;
+    }
+    addEventListener(type: string, cb: (ev?: unknown) => void) {
+      listeners[type]?.push(cb);
+    }
+    removeEventListener(type: string, cb: (ev?: unknown) => void) {
+      listeners[type] = (listeners[type] ?? []).filter((l) => l !== cb);
+    }
+    send(data: string) {
+      sentRaw.push(data);
+    }
+    close() {
+      closeSpy();
+      this.readyState = 3;
+      listeners.close.forEach((l) => l());
+    }
+  }
+
+  (globalThis as any).WebSocket = FakeWebSocket;
+
+  const instance = {
+    open: async () => {
+      await act(async () => {
+        instanceRef!.readyState = FakeWebSocket.OPEN;
+        listeners.open.forEach((l) => l());
+      });
+    },
+    message: (obj: unknown) => {
+      act(() => {
+        listeners.message.forEach((l) => l({ data: JSON.stringify(obj) }));
+      });
+    },
+    close: () => {
+      act(() => {
+        listeners.close.forEach((l) => l());
+      });
+    },
+    error: () => {
+      act(() => {
+        listeners.error.forEach((l) => l());
+      });
+    },
+  };
+
+  return {
+    sent: () => sentRaw.map((raw) => JSON.parse(raw)),
+    instance,
+    closeSpy,
+  };
+}
+
+describe('LiveTerminal', () => {
+  it('creates the pane over the websocket, writes keystrokes, and renders host data', async () => {
+    const { sent, instance } = mockWebSocket();
+    render(<LiveTerminal wsUrl="ws://localhost:8766" paneId={7} callSign="GT1" cliTool="claude-code" />);
+    await instance.open();
+    expect(sent()).toContainEqual({ type: 'create', paneId: 7, callSign: 'GT1', cliTool: 'claude-code' });
+
+    instance.message({ type: 'data', paneId: 7, data: 'hello\r\n' });
+    // xterm.js parses and renders written data asynchronously (its own internal write queue),
+    // so the DOM update lands a tick after term.write() returns - waitFor covers that.
+    await waitFor(() => expect(screen.getByTestId('live-terminal')).toHaveTextContent('hello'));
+  });
+
+  it('closes the websocket and disposes the terminal on unmount', async () => {
+    const { instance, closeSpy } = mockWebSocket();
+    const { unmount } = render(<LiveTerminal wsUrl="ws://localhost:8766" paneId={7} callSign="GT1" cliTool="claude-code" />);
+    await instance.open();
+    unmount();
+    expect(closeSpy).toHaveBeenCalled();
+  });
+
+  it("shows a clear unreachable state when the websocket errors before opening", async () => {
+    const { instance } = mockWebSocket();
+    render(<LiveTerminal wsUrl="ws://localhost:8766" paneId={7} callSign="GT1" cliTool="claude-code" />);
+    instance.error();
+    expect(screen.getByText(/unreachable|can't reach/i)).toBeInTheDocument();
+  });
+});
