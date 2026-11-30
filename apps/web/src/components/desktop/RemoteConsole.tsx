@@ -217,10 +217,12 @@ function PaneView({
   const [view, setView] = useState<'output' | 'git'>('output');
   const outputRef = useRef<HTMLPreElement>(null);
 
+  // Local mode renders LiveTerminal instead of this polled view entirely - no point polling a
+  // REST endpoint whose result is never shown.
   const output = usePolled(
     () => desktopCall<{ lines: string[] }>(ctx, { method: 'GET', path: `/panes/${callSign}/output`, query: { limit: 120 } }),
     3000,
-    view === 'output',
+    view === 'output' && ctx.mode !== 'local',
   );
   const git = usePolled(
     () => desktopCall<GitStatus>(ctx, { method: 'GET', path: `/panes/${callSign}/git/status` }),
