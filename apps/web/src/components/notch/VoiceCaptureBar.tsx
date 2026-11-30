@@ -1,12 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from 'react';
 import { useRecorderTranscribe } from '@/lib/useRecorderTranscribe';
 import { localDesktop } from '@/lib/localDesktop';
 import { Button } from '@/components/ui/button';
-import { Mic, Send, X } from 'lucide-react';
+import { Send, X } from 'lucide-react';
+
+export interface VoiceCaptureHandle {
+  /** Toggle recording on/off - bound to a click on the avatar itself (no separate mic button,
+   * matching Nixi: the avatar IS the control, nothing else to click). */
+  toggleRecord: () => void;
+  /** Push-to-talk: bound to the real global hotkey (window.bridge.onHotkeyDown/onHotkeyUp). */
+  startRecord: () => void;
+  stopRecord: () => void;
+}
 
 /**
- * Click (or spacebar, while the mic button has focus) to record, transcribe via the desktop's
- * `/voice/transcribe`, then review/edit the result before sending. Mic capture itself
+ * Click the avatar (or the global hotkey, push-to-talk) to record, transcribe via the desktop's
+ * `/voice/transcribe`, then review/edit the result before sending. No mic button - the avatar
+ * itself is the only control, matching Nixi/Nova's own widget. Mic capture itself
  * (getUserMedia/AudioContext) is owned by `useRecorderTranscribe` (already used by
  * DesktopControlPage) rather than reimplemented here with a raw MediaRecorder.
  *
@@ -14,11 +24,7 @@ import { Mic, Send, X } from 'lucide-react';
  * replaces (not appends to) any pending unsent edited text, and only the explicit confirm
  * button calls `onSend`.
  */
-export function VoiceCaptureBar({
-  onSend,
-  onStickyChange,
-  onAvatarStateChange,
-}: {
+export const VoiceCaptureBar = forwardRef<VoiceCaptureHandle, {
   onSend: (text: string) => void | Promise<void>;
   /** Reports whether the parent notch should stay expanded regardless of hover state: while
    * recording, transcribing, or holding an unsent edited transcript. Losing any of those to a
@@ -28,7 +34,11 @@ export function VoiceCaptureBar({
   /** Drives the Nixi-style eye avatar in the ambient row: listening while recording, processing
    * while transcribing, error on a transcribe/send failure, idle otherwise. */
   onAvatarStateChange?: (state: 'idle' | 'listening' | 'processing' | 'error') => void;
-}) {
+  /** This component is always mounted (so the hotkey/ref-driven record toggle works even while
+   * collapsed), but its status/editing UI only makes sense to actually show once the panel is
+   * expanded - hidden rather than unmounted while collapsed. */
+  visible: boolean;
+}>(function VoiceCaptureBar({ onSend, onStickyChange, onAvatarStateChange, visible }, ref) {
   const [transcript, setTranscript] = useState('');
   const [editing, setEditing] = useState(false);
   const [emptyNotice, setEmptyNotice] = useState(false);
@@ -95,12 +105,18 @@ export function VoiceCaptureBar({
     }
   }
 
-  function handleMicKeyDown(e: React.KeyboardEvent) {
-    if (e.key === ' ' || e.key === 'Spacebar') {
-      e.preventDefault();
-      toggleRecord();
-    }
+  function startRecord() {
+    if (recorder.recording || recorder.busy) return;
+    setEmptyNotice(false);
+    setTranscribeError(null);
+    recorder.start();
   }
+
+  function stopRecord() {
+    if (recorder.recording) recorder.stop();
+  }
+
+  useImperativeHandle(ref, () => ({ toggleRecord, startRecord, stopRecord }));
 
   async function confirmSend() {
     const text = transcript.trim();
@@ -128,23 +144,11 @@ export function VoiceCaptureBar({
     setTranscribeError(null);
   }
 
+  if (!visible) return null;
+
   return (
     <div className="flex flex-col gap-2" data-testid="voice-capture-bar">
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          size="icon"
-          variant={recorder.recording ? 'default' : 'outline'}
-          onClick={toggleRecord}
-          onKeyDown={handleMicKeyDown}
-          disabled={recorder.busy || sending}
-          className={`rounded-full shrink-0 ${recorder.recording ? 'bg-primary hover:bg-primary/90 text-primary-foreground' : ''}`}
-          title={recorder.recording ? 'Stop recording' : recorder.busy ? 'Transcribing...' : 'Record a voice command'}
-        >
-          <Mic className="w-4 h-4" />
-        </Button>
-        {recorder.busy && <span className="text-xs text-muted-foreground">Transcribing...</span>}
-      </div>
+      {recorder.busy && <span className="text-xs text-muted-foreground">Transcribing...</span>}
 
       {emptyNotice && (
         <p className="text-xs text-destructive">Didn't catch that. Try recording again.</p>
@@ -179,4 +183,4 @@ export function VoiceCaptureBar({
       )}
     </div>
   );
-}
+});

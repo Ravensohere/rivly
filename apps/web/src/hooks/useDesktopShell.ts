@@ -19,6 +19,10 @@ export interface DesktopBridge {
    * focus. Call with `true` while the transcript textarea needs real keyboard focus, `false`
    * when done. */
   setFocusable?: (focusable: boolean) => void;
+  /** The real global push-to-talk hotkey (RightAlt on this machine) - fires regardless of
+   * whether the pill is hovered/expanded. */
+  onHotkeyDown?: (callback: () => void) => () => void;
+  onHotkeyUp?: (callback: () => void) => () => void;
 }
 
 // Extend window type for Electron bridge. This is the ONE global augmentation for

@@ -46,7 +46,7 @@ describe('VoiceCaptureBar', () => {
 
   it("shows a clear message and no disabled dead-end when transcription is empty", async () => {
     transcribeMock.mockResolvedValueOnce({ text: '', mode: 'clean' });
-    render(<VoiceCaptureBar onSend={vi.fn()} />);
+    render(<VoiceCaptureBar visible onSend={vi.fn()} />);
     // simulate recording -> stop -> transcribe resolves empty
     await act(async () => {
       await finishRecording();
@@ -59,7 +59,7 @@ describe('VoiceCaptureBar', () => {
     transcribeMock
       .mockResolvedValueOnce({ text: 'first draft', mode: 'clean' })
       .mockResolvedValueOnce({ text: 'second draft', mode: 'clean' });
-    render(<VoiceCaptureBar onSend={vi.fn()} />);
+    render(<VoiceCaptureBar visible onSend={vi.fn()} />);
     // first recording resolves "first draft", second resolves "second draft"
     await act(async () => {
       await finishRecording();
@@ -75,7 +75,7 @@ describe('VoiceCaptureBar', () => {
   it('keeps the transcript visible and shows an error when onSend rejects, instead of silently clearing it', async () => {
     transcribeMock.mockResolvedValueOnce({ text: 'deploy the app', mode: 'clean' });
     const onSend = vi.fn().mockRejectedValueOnce(new Error('desktop backend error: 500'));
-    render(<VoiceCaptureBar onSend={onSend} />);
+    render(<VoiceCaptureBar visible onSend={onSend} />);
     await act(async () => {
       await finishRecording();
     });
@@ -91,7 +91,7 @@ describe('VoiceCaptureBar', () => {
 
   it('shows an error instead of silently going idle when transcription itself throws', async () => {
     transcribeMock.mockRejectedValueOnce(new Error('backend unreachable'));
-    render(<VoiceCaptureBar onSend={vi.fn()} />);
+    render(<VoiceCaptureBar visible onSend={vi.fn()} />);
     // The real hook's stop() calls this component's `transcribe` wrapper and awaits it — it
     // must never throw out of that await, or the mic button silently returns to idle instead of
     // showing anything (finding 8: distinct from the already-handled empty-transcription case).
@@ -106,7 +106,7 @@ describe('VoiceCaptureBar', () => {
   it('reports sticky while holding an unsent transcript, and clears it on send/discard', async () => {
     transcribeMock.mockResolvedValueOnce({ text: 'remind me later', mode: 'clean' });
     const onStickyChange = vi.fn();
-    render(<VoiceCaptureBar onSend={vi.fn()} onStickyChange={onStickyChange} />);
+    render(<VoiceCaptureBar visible onSend={vi.fn()} onStickyChange={onStickyChange} />);
     expect(onStickyChange).toHaveBeenCalledWith(false);
 
     await act(async () => {
@@ -122,7 +122,7 @@ describe('VoiceCaptureBar', () => {
     transcribeMock.mockResolvedValueOnce({ text: 'add a task', mode: 'clean' });
     const setFocusable = vi.fn();
     (window as any).bridge = { setFocusable };
-    render(<VoiceCaptureBar onSend={vi.fn()} />);
+    render(<VoiceCaptureBar visible onSend={vi.fn()} />);
 
     await act(async () => {
       await finishRecording();

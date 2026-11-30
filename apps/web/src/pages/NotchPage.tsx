@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDesktopShell } from '@/hooks/useDesktopShell';
 import { useNotchConfig } from '@/hooks/useNotchConfig';
 import { NotchWidgets } from '@/components/notch/NotchWidgets';
-import { VoiceCaptureBar } from '@/components/notch/VoiceCaptureBar';
+import { VoiceCaptureBar, type VoiceCaptureHandle } from '@/components/notch/VoiceCaptureBar';
 import { NotchAvatar, type AvatarState } from '@/components/notch/NotchAvatar';
 import { localDesktop } from '@/lib/localDesktop';
 
@@ -28,6 +28,19 @@ export default function NotchPage() {
   const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const expanded = hovering || sticky;
   const pillRef = useRef<HTMLDivElement>(null);
+  const voiceRef = useRef<VoiceCaptureHandle>(null);
+
+  // No separate mic button, matching Nixi: the avatar itself is the only control. Click toggles
+  // recording; the real global hotkey (push-to-talk) works the same regardless of hover state.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const offDown = window.bridge?.onHotkeyDown?.(() => voiceRef.current?.startRecord());
+    const offUp = window.bridge?.onHotkeyUp?.(() => voiceRef.current?.stopRecord());
+    return () => {
+      offDown?.();
+      offUp?.();
+    };
+  }, [isDesktop]);
 
   // Critical 1: the real pill is a small, fixed-size (`resizable: false`) Electron window — it
   // never grows to fit this page's CSS on its own. Measure the actual rendered box and tell the
@@ -119,12 +132,15 @@ export default function NotchPage() {
       <div
         className="flex items-center justify-center cursor-move"
         onMouseDown={onAmbientMouseDown}
+        onClick={() => isDesktop && voiceRef.current?.toggleRecord()}
       >
         <NotchAvatar state={avatarState} />
       </div>
       {expanded && <NotchWidgets widgets={widgets} />}
-      {expanded && isDesktop && (
+      {isDesktop && (
         <VoiceCaptureBar
+          ref={voiceRef}
+          visible={expanded}
           onSend={async (text) => {
             await localDesktop.sendCommand(text);
           }}
