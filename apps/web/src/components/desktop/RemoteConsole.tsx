@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { desktopCall, DesktopContext } from '@/lib/desktopApi';
 import { LOCAL_DESKTOP_URL } from '@/lib/localDesktop';
-import { LiveTerminal } from '@/components/desktop/LiveTerminal';
 import { ArrowLeft, Check, GitBranch, Plus, Send, TerminalSquare, X } from 'lucide-react';
+
+// Lazy: this pulls in all of @xterm/xterm (~345kB). NotchPage imports usePolled from this same
+// file, and is always loaded (even for phone/cloud users who never get a live terminal) - a static
+// import here would drag xterm into that always-on bundle.
+const LiveTerminal = lazy(() =>
+  import('@/components/desktop/LiveTerminal').then((m) => ({ default: m.LiveTerminal })),
+);
 
 export interface Pane {
   id: number;
@@ -292,13 +298,27 @@ function PaneView({
         </div>
       </div>
 
-      {shellConnected === false && <ShellBanner />}
+      {/* terminal-host is a detached process that outlives Electron, so a local-mode live terminal
+          keeps working even when shellConnected is false - this banner would otherwise falsely
+          claim it's broken. LiveTerminal's own connection-state status line is the accurate message
+          for that case. Cloud mode's use of this banner is untouched. */}
+      {shellConnected === false && !(ctx.mode === 'local' && view === 'output' && localWsUrl) && <ShellBanner />}
+
+      {/* Kept mounted (just hidden) rather than unmounted on tab switch - unmounting closes the
+          websocket and disposes the xterm instance, and terminal-host has no scrollback replay on
+          reattach, so switching back would show a blank box. FitAddon.fit() on a hidden/zero-size
+          element is a safe no-op. */}
+      {ctx.mode === 'local' && localWsUrl && (
+        <div hidden={view !== 'output'}>
+          <Suspense fallback={null}>
+            <LiveTerminal wsUrl={localWsUrl} paneId={pane.id} callSign={pane.call_sign} cliTool={pane.cli_tool} />
+          </Suspense>
+        </div>
+      )}
 
       {view === 'output' ? (
         ctx.mode === 'local' ? (
-          localWsUrl ? (
-            <LiveTerminal wsUrl={localWsUrl} paneId={pane.id} callSign={pane.call_sign} cliTool={pane.cli_tool} />
-          ) : (
+          localWsUrl ? null : (
             <ShellBanner />
           )
         ) : (

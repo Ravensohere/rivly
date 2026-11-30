@@ -116,9 +116,25 @@ describe('LiveTerminal', () => {
 
   it('creates the pane over the websocket, writes keystrokes, and renders host data', async () => {
     const { sent, instance } = mockWebSocket();
-    render(<LiveTerminal wsUrl="ws://localhost:8766" paneId={7} callSign="GT1" cliTool="claude-code" />);
+    const { container } = render(
+      <LiveTerminal wsUrl="ws://localhost:8766" paneId={7} callSign="GT1" cliTool="claude-code" />,
+    );
     await instance.open();
     expect(sent()).toContainEqual({ type: 'create', paneId: 7, callSign: 'GT1', cliTool: 'claude-code' });
+
+    // Drive the real keystroke-to-host path (term.onData) through xterm's own hidden helper
+    // textarea - the element a real keypress actually lands on - rather than invoking xterm's
+    // internal handler directly. xterm.js (6.x) turns an 'insertText' InputEvent on this textarea
+    // into terminal data via its own _inputEvent handler, so this is the same path a real keypress
+    // takes in a browser.
+    const helperTextarea = container.querySelector('.xterm-helper-textarea') as HTMLTextAreaElement;
+    helperTextarea.focus();
+    act(() => {
+      helperTextarea.dispatchEvent(
+        new InputEvent('input', { data: 'x', inputType: 'insertText', bubbles: true, cancelable: true }),
+      );
+    });
+    await waitFor(() => expect(sent()).toContainEqual({ type: 'write', paneId: 7, data: 'x' }));
 
     instance.message({ type: 'data', paneId: 7, data: 'hello\r\n' });
     // xterm.js parses and renders written data asynchronously (its own internal write queue),
