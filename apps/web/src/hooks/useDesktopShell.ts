@@ -19,6 +19,10 @@ export interface DesktopBridge {
    * focus. Call with `true` while the transcript textarea needs real keyboard focus, `false`
    * when done. */
   setFocusable?: (focusable: boolean) => void;
+  /** Live-previews the pill window's opacity (0-1) immediately while the appearance slider is
+   * being dragged; `desktopCall` PUT /settings persists it for next launch. Matches the
+   * companion app's preload.ts `widget:setOpacity` IPC handler. */
+  setWidgetOpacity?: (opacity: number) => void;
   /** The real global push-to-talk hotkey (RightAlt on this machine) - fires regardless of
    * whether the pill is hovered/expanded. */
   onHotkeyDown?: (callback: () => void) => () => void;
