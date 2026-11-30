@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDesktopShell } from '@/hooks/useDesktopShell';
 import { useNotchConfig } from '@/hooks/useNotchConfig';
-import { useNotchAppearance } from '@/hooks/useNotchAppearance';
 import { NotchWidgets } from '@/components/notch/NotchWidgets';
-import { VoiceCaptureBar, type VoiceCaptureHandle } from '@/components/notch/VoiceCaptureBar';
-import { NotchAvatar, type AvatarState } from '@/components/notch/NotchAvatar';
+import { VoiceCaptureBar, type VoiceCaptureHandle, type AvatarState } from '@/components/notch/VoiceCaptureBar';
+import { RivaAvatar, type RivaAvatarState } from '@/components/riva/RivaAvatar';
+import { useAvatarSettings } from '@/lib/avatarSettings';
 import { localDesktop } from '@/lib/localDesktop';
+
+/** VoiceCaptureBar only knows 'idle'|'listening'|'processing'|'error' - the real RivaAvatar has
+ * more states (speaking/success/mood states) this integration doesn't drive yet. */
+const AVATAR_STATE_MAP: Record<AvatarState, RivaAvatarState> = {
+  idle: 'idle',
+  listening: 'listening',
+  processing: 'thinking',
+  error: 'error',
+};
+
+const DOUBLE_CLICK_MS = 350;
 
 /**
  * The floating desktop pill, loaded directly inside Nova's Electron pill window (a later task
@@ -20,7 +31,7 @@ import { localDesktop } from '@/lib/localDesktop';
 export default function NotchPage() {
   const isDesktop = useDesktopShell();
   const { widgets } = useNotchConfig();
-  const { eyeColor, eyeShape } = useNotchAppearance();
+  const [avatarSettings] = useAvatarSettings();
   const [hovering, setHovering] = useState(false);
   // Critical 4: a stray cursor move must never unmount VoiceCaptureBar mid-recording (discards
   // the user's unsent transcript and leaks an open mic — useRecorderTranscribe has its own
@@ -102,6 +113,27 @@ export default function NotchPage() {
     [isDesktop, onDragMove, onDragUp],
   );
 
+  // Single click toggles recording; double-click opens the real Rivly site instead (matching
+  // MERGE_LOG.md's documented double-click trigger). A short timer disambiguates them so a
+  // single click doesn't fire immediately and get followed by an unwanted toggle-back.
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onAmbientClick = useCallback(() => {
+    if (!isDesktop) return;
+    if (clickTimerRef.current) {
+      clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
+      localDesktop.openRivly().catch(() => {});
+      return;
+    }
+    clickTimerRef.current = setTimeout(() => {
+      clickTimerRef.current = null;
+      voiceRef.current?.toggleRecord();
+    }, DOUBLE_CLICK_MS);
+  }, [isDesktop]);
+  useEffect(() => () => {
+    if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+  }, []);
+
   useEffect(
     () => () => {
       window.removeEventListener('mousemove', onDragMove);
@@ -137,9 +169,16 @@ export default function NotchPage() {
       <div
         className="flex items-center justify-center cursor-move"
         onMouseDown={onAmbientMouseDown}
-        onClick={() => isDesktop && voiceRef.current?.toggleRecord()}
+        onClick={onAmbientClick}
       >
-        <NotchAvatar state={avatarState} eyeColor={eyeColor} shape={eyeShape} />
+        <RivaAvatar
+          state={AVATAR_STATE_MAP[avatarState]}
+          pillColor={avatarSettings.pillColor}
+          eyeColor={avatarSettings.eyeColor}
+          trackCursor={avatarSettings.trackCursor}
+          motionIntensity={avatarSettings.motionIntensity}
+          size={40}
+        />
       </div>
       {expanded && <NotchWidgets widgets={widgets} />}
       {isDesktop && (

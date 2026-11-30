@@ -48,6 +48,14 @@ export const localDesktop = {
     };
   },
 
+  /** Double-click-the-notch target, matching the trigger documented in MERGE_LOG.md
+   * ("double-click the notch... POST /assistant/open-rivly") - opens Rivly's real URL in the
+   * user's default browser, not Nova's own separate ideWindow. */
+  async openRivly(): Promise<void> {
+    const response = await fetch(`${LOCAL_DESKTOP_URL}/assistant/open-rivly`, { method: 'POST' });
+    if (!response.ok) throw new Error(`open-rivly failed: ${response.status}`);
+  },
+
   async listHistory(): Promise<LocalCommandResult[]> {
     const response = await fetch(`${LOCAL_DESKTOP_URL}/action-history?limit=20`);
     if (!response.ok) throw new Error(`desktop backend error: ${response.status}`);

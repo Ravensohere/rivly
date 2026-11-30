@@ -4,6 +4,8 @@ import { localDesktop } from '@/lib/localDesktop';
 import { Button } from '@/components/ui/button';
 import { Send, X } from 'lucide-react';
 
+export type AvatarState = 'idle' | 'listening' | 'processing' | 'error';
+
 export interface VoiceCaptureHandle {
   /** Toggle recording on/off - bound to a click on the avatar itself (no separate mic button,
    * matching Nixi: the avatar IS the control, nothing else to click). */
@@ -33,7 +35,7 @@ export const VoiceCaptureBar = forwardRef<VoiceCaptureHandle, {
   onStickyChange?: (sticky: boolean) => void;
   /** Drives the Nixi-style eye avatar in the ambient row: listening while recording, processing
    * while transcribing, error on a transcribe/send failure, idle otherwise. */
-  onAvatarStateChange?: (state: 'idle' | 'listening' | 'processing' | 'error') => void;
+  onAvatarStateChange?: (state: AvatarState) => void;
   /** This component is always mounted (so the hotkey/ref-driven record toggle works even while
    * collapsed), but its status/editing UI only makes sense to actually show once the panel is
    * expanded - hidden rather than unmounted while collapsed. */

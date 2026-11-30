@@ -13,16 +13,6 @@ vi.mock('@/hooks/useNotchConfig', () => ({
   useNotchConfig: () => notchConfigResult,
 }));
 
-// Same discipline: stub useNotchAppearance so these tests don't make a real desktopCall fetch
-// (NotchAppearanceSection/useNotchAppearance.test.ts own that hook's own behavior).
-let notchAppearanceResult: { eyeColor: string; eyeShape: 'pill' | 'round' | 'almond' } = {
-  eyeColor: '#f4f6ff',
-  eyeShape: 'pill',
-};
-vi.mock('@/hooks/useNotchAppearance', () => ({
-  useNotchAppearance: () => notchAppearanceResult,
-}));
-
 vi.mock('@/components/notch/NotchWidgets', () => ({
   NotchWidgets: ({ widgets }: { widgets: string[] }) => (
     <div data-testid="notch-widgets">{widgets.join(',')}</div>
@@ -46,7 +36,6 @@ describe('NotchPage', () => {
   beforeEach(() => {
     delete (window as any).bridge;
     notchConfigResult = { widgets: [], setWidgets: vi.fn() };
-    notchAppearanceResult = { eyeColor: '#f4f6ff', eyeShape: 'pill' };
     capturedOnStickyChange = null;
   });
 
