@@ -262,6 +262,20 @@
     min-height: auto;
   }
 
+  /* The notch is a fixed-dark OS overlay like Nova's own pill (#06060a), not tied to Rivly's
+     light/dark theme - force the dark-mode token values here so every ordinary Tailwind utility
+     class already used inside it (text-muted-foreground, border-border, etc.) just reads
+     correctly dark, regardless of which theme the rest of the app is in. */
+  body.notch-route {
+    --background:            230 22% 8%;
+    --foreground:             38 15% 90%;
+    --card:                  230 20% 11%;
+    --muted:                 210 10% 18%;
+    --muted-foreground:      210 10% 55%;
+    --destructive:             0 45% 45%;
+    --border:                230 18% 17%;
+  }
+
   /* Main headings use Playfair Display */
   h1, h2, h3 { font-family: 'Playfair Display', Georgia, serif; }
   /* Smaller headings use Roboto */

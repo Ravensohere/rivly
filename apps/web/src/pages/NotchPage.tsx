@@ -121,10 +121,13 @@ export default function NotchPage() {
     <div
       ref={pillRef}
       data-testid="notch-pill"
+      // Fixed near-black like Nova's own pill (#06060a) - the notch is an OS-level overlay, not
+      // tied to the page's light/dark theme, so it stays dark regardless of which theme Rivly is in.
+      style={{ background: expanded ? 'rgba(6, 6, 10, 0.82)' : 'rgba(6, 6, 10, 0.88)' }}
       className={
         expanded
-          ? 'w-fit rounded-3xl backdrop-blur-2xl bg-background/50 border border-white/10 shadow-xl px-4 py-3 flex flex-col gap-2'
-          : 'w-fit rounded-full backdrop-blur-xl bg-background/60 border border-border px-3 py-1.5 flex flex-col gap-2'
+          ? 'w-fit rounded-3xl backdrop-blur-2xl border border-white/10 shadow-xl px-4 py-3 flex flex-col gap-2'
+          : 'w-fit rounded-full backdrop-blur-xl border border-white/10 px-3 py-1.5 flex flex-col gap-2'
       }
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
