@@ -12,7 +12,7 @@ import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useMorningBridge } from '@/hooks/useMorningBridge';
 import { useWinddownContext } from '@/contexts/WinddownContext';
 import { useAuthContext } from '@/contexts/AuthContext';
-import { Lock } from 'lucide-react';
+import { Lock, BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
 
@@ -54,6 +54,13 @@ export default function SleepPage() {
             <p className="text-muted-foreground text-sm">
               Prepare for restful sleep
             </p>
+            <Link
+              to="/journal"
+              className="inline-flex items-center justify-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors mt-2"
+            >
+              <BookOpen className="w-3 h-3" />
+              Journal
+            </Link>
           </motion.div>
 
           {/* Cards - Clean layout */}

@@ -285,7 +285,8 @@ export function useGeminiVoice(options: UseGeminiVoiceOptions = {}) {
       data: { session },
     } = await supabase.auth.getSession();
     if (!session) {
-      setError('Not authenticated');
+      setError('Sign in to talk to Riva - voice isn\'t available in guest mode yet.');
+      connectingRef.current = false;
       return;
     }
     const userId = session.user.id;

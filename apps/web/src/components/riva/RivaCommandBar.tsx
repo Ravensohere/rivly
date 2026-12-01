@@ -103,6 +103,29 @@ export function RivaCommandBar() {
       className="fixed bottom-[72px] left-0 right-0 z-[800] pointer-events-none"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
+      {/* ── Error Card — surfaces useGeminiVoice's error state, which previously had no
+          visible rendering anywhere on this screen: a failed mic/auth/connection attempt
+          looked identical to a working but silent one. ── */}
+      <AnimatePresence>
+        {error && (
+          <motion.div
+            key="error-card"
+            initial={{ opacity: 0, y: 14, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            className="mx-4 mb-2 pointer-events-auto"
+          >
+            <div
+              className="rounded-2xl border border-destructive/30 p-3 shadow-xl flex items-center gap-2"
+              style={{ background: 'hsl(var(--background) / 0.92)', backdropFilter: 'blur(24px)' }}
+            >
+              <MicOff className="w-4 h-4 shrink-0 text-destructive" />
+              <p className="text-sm text-destructive flex-1">{error}</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ── Response Card ── */}
       <AnimatePresence>
         {showResponse && rivaResponse && (

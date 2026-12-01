@@ -4,7 +4,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from "react-router-dom";
-import { BottomNav } from "@/components/navigation/BottomNav";
+import { FloatingNav } from "@/components/navigation/FloatingNav";
 import { FloatingFocusTimer } from "@/components/navigation/FloatingFocusTimer";
 import { RivaMic } from "@/components/riva/RivaMic";
 import { RivaCommandBar } from "@/components/riva/RivaCommandBar";
@@ -309,7 +309,7 @@ function AppContent() {
                         {user && location.pathname !== '/' && !location.pathname.startsWith('/admin') && <FloatingFocusTimer />}
                         {user && location.pathname !== '/' && !location.pathname.startsWith('/admin') && <RivaMic />}
                         {user && location.pathname !== '/' && !location.pathname.startsWith('/admin') && <RivaCommandBar />}
-                        {user && location.pathname !== '/' && !location.pathname.startsWith('/admin') && <BottomNav />}
+                        {user && location.pathname !== '/' && !location.pathname.startsWith('/admin') && <FloatingNav />}
                       </motion.div>
                     </AnimatePresence>
                   

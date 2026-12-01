@@ -14,7 +14,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Heart, BookOpen, Plus, Search, Filter, X, Brain, Lock } from 'lucide-react';
+import { Heart, BookOpen, Plus, Search, Filter, X, Brain, Lock, Moon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CloseYourDay } from '@/components/reflect/CloseYourDay';
@@ -103,6 +103,15 @@ export default function ReflectAndJournalPage() {
             </button>
           </div>
         </motion.div>
+
+        {/* Sleep & Journal are one nav destination - this is the other half of it */}
+        <Link
+          to="/sleep"
+          className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
+        >
+          <Moon className="w-3 h-3" />
+          Sleep
+        </Link>
 
         {/* Content Area */}
         <div className="min-h-[60vh]">
