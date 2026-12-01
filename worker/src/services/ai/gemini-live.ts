@@ -454,7 +454,7 @@ export function connectToGemini(
                 audio: part.inlineData.data,
               });
             }
-            if (part.text) {
+            if (part.text && !part.thought) {
               onMessage({ type: 'text', text: part.text });
             }
           }
