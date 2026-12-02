@@ -1,46 +1,21 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Home, Moon, Zap, Settings } from 'lucide-react';
-import { RivaAvatar, type RivaAvatarState } from '@/components/riva/RivaAvatar';
+import { Home, Moon, Zap, Settings, Mic } from 'lucide-react';
 import { useRiva } from '@/hooks/useRiva';
 import { useHoldToTalk } from '@/hooks/useHoldToTalk';
 
 /**
- * Floating pill nav, Riva centered and raised above the bar. Replaces BottomNav.
+ * Flat 5-item pill nav - Home, Sleep, Riva, Focus, Settings, all the same size/style.
+ * Replaces BottomNav.
  *
- * Arrangement (judgment call, not from a supplied reference - see project notes):
- * Home (day planner, has its own Flow/Plan task-calendar toggle), Sleep & Journal
- * (one entry, the two pages link to each other), Riva, Focus, Settings.
- * Learn and Insights move out of this primary bar - a centered pill reads as a
- * pill only up to about four flanking items; they stay reachable from Settings.
- *
- * Riva's center button: tap opens the command bar, hold starts listening - the exact
- * gesture DayPlannerAvatar already uses on Home (shared via useHoldToTalk), so every page
- * has one consistent way to reach Riva instead of Home's hero vs. everywhere-else's
- * separate RivaMic button. The full assistant console at /desktop is still reachable -
- * from the command bar's own "Open full console" link, not from a tap here anymore.
- *
- * On /app the dock stays (same shape/position on every route - no reflow when switching
- * tabs) but swaps its content from RivaAvatar's face to an abstract waveform mark, since
- * DayPlannerAvatar already renders the one expressive face on Home. Same tap/hold gesture
- * either way.
+ * Riva was previously a raised circular "dock" showing RivaAvatar's face, which read as
+ * a second mascot alongside DayPlannerAvatar's hero face on Home, and reflowed the bar's
+ * shape between routes once hidden there. Riva is now a plain nav icon like the other
+ * four: tap opens the command bar, hold starts listening (useHoldToTalk - same gesture
+ * DayPlannerAvatar uses on Home), active color when listening/processing. DayPlannerAvatar
+ * stays the one place Riva's expressive face lives; this bar is just a utility control,
+ * on every route, with a bar shape that never changes.
  */
-function RivaWaveMark() {
-  const bars = [0.35, 1, 0.6, 0.85, 0.45];
-  return (
-    <div className="flex items-end justify-center" style={{ gap: 2.5, height: 16 }}>
-      {bars.map((h, i) => (
-        <motion.span
-          key={i}
-          className="block rounded-full"
-          style={{ width: 2.5, height: `${h * 16}px`, background: '#eceaf5', transformOrigin: 'center' }}
-          animate={{ scaleY: [0.5, 1, 0.5] }}
-          transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut', delay: i * 0.12 }}
-        />
-      ))}
-    </div>
-  );
-}
 const navItems = [
   { path: '/app',      label: 'Home',    icon: Home     },
   { path: '/sleep',    label: 'Sleep',   icon: Moon     },
@@ -53,12 +28,36 @@ const navItemsRight = [
 
 const HIDDEN_NAV_ROUTES = ['/alarm/ringing'];
 
-function NavButton({ path, label, Icon, isActive, onClick }: { path: string; label: string; Icon: typeof Home; isActive: boolean; onClick: () => void }) {
+function NavButton({
+  label,
+  Icon,
+  isActive,
+  onClick,
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
+  onPointerCancel,
+  ariaLabel,
+}: {
+  label: string;
+  Icon: typeof Home;
+  isActive: boolean;
+  onClick?: () => void;
+  onPointerDown?: () => void;
+  onPointerUp?: () => void;
+  onPointerLeave?: () => void;
+  onPointerCancel?: () => void;
+  ariaLabel?: string;
+}) {
   return (
     <motion.button
-      key={path}
       type="button"
+      aria-label={ariaLabel}
       onClick={onClick}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerLeave={onPointerLeave}
+      onPointerCancel={onPointerCancel}
       className="relative flex flex-col items-center justify-center flex-1 h-full min-w-0 gap-0.5"
       whileTap={{ scale: 0.82 }}
       transition={{ type: 'spring', stiffness: 500, damping: 30 }}
@@ -124,9 +123,7 @@ export function FloatingNav() {
 
   if (HIDDEN_NAV_ROUTES.some((r) => location.pathname.startsWith(r))) return null;
 
-  const isRivaActive = location.pathname === '/desktop';
-  const showWaveMark = location.pathname === '/app';
-  const rivaState: RivaAvatarState = isListening ? 'listening' : isProcessing ? 'thinking' : 'idle';
+  const isRivaActive = isListening || isProcessing || location.pathname === '/desktop';
 
   return (
     <motion.nav
@@ -151,43 +148,27 @@ export function FloatingNav() {
           }}
         >
           {navItems.map(({ path, label, icon: Icon }) => (
-            <NavButton key={path} path={path} label={label} Icon={Icon} isActive={location.pathname === path} onClick={() => navigate(path)} />
+            <NavButton key={path} label={label} Icon={Icon} isActive={location.pathname === path} onClick={() => navigate(path)} />
           ))}
 
-          {/* Center spacer - the raised Riva dock sits visually above this gap. Always
-              present, same on every route, so the bar never reflows when switching tabs. */}
-          <div className="flex-1 h-full" aria-hidden="true" />
+          {/* Riva - same flat style as every other item, no raised circle, no face.
+              Tap opens the command bar, hold starts listening (useHoldToTalk - same
+              gesture as DayPlannerAvatar on Home), which stays the one expressive face. */}
+          <NavButton
+            label="Riva"
+            Icon={Mic}
+            isActive={isRivaActive}
+            ariaLabel="Riva - tap to ask, hold to talk"
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
+            onPointerLeave={onPointerLeave}
+            onPointerCancel={onPointerCancel}
+          />
 
           {navItemsRight.map(({ path, label, icon: Icon }) => (
-            <NavButton key={path} path={path} label={label} Icon={Icon} isActive={location.pathname === path} onClick={() => navigate(path)} />
+            <NavButton key={path} label={label} Icon={Icon} isActive={location.pathname === path} onClick={() => navigate(path)} />
           ))}
         </div>
-
-        {/* Riva dock - raised above the bar, centered, same position on every route. Tap
-            opens the command bar, hold starts listening (useHoldToTalk - same gesture as
-            DayPlannerAvatar on Home). On /app it shows an abstract waveform mark instead of
-            RivaAvatar's face, since DayPlannerAvatar is already the one expressive face there. */}
-        <motion.button
-          type="button"
-          aria-label="Riva - tap to ask, hold to talk"
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
-          onPointerLeave={onPointerLeave}
-          onPointerCancel={onPointerCancel}
-          whileTap={{ scale: 0.9 }}
-          className="absolute left-1/2 rounded-full flex items-center justify-center"
-          style={{
-            top: '-1.1rem',
-            marginLeft: '-2.1rem',
-            width: '4.2rem',
-            height: '4.2rem',
-            background: 'hsl(6 6% 4% / 0.92)',
-            border: isRivaActive ? '2px solid hsl(var(--primary))' : '2px solid hsl(var(--border) / 0.5)',
-            boxShadow: '0 8px 24px -8px hsl(6 6% 4% / 0.6)',
-          }}
-        >
-          {showWaveMark ? <RivaWaveMark /> : <RivaAvatar state={rivaState} size={34} trackCursor={false} />}
-        </motion.button>
       </div>
     </motion.nav>
   );

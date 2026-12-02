@@ -12,10 +12,6 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-vi.mock('@/components/riva/RivaAvatar', () => ({
-  RivaAvatar: () => <div data-testid="riva-avatar-stub" />,
-}));
-
 const rivaState = {
   isListening: false,
   isProcessing: false,
@@ -38,31 +34,21 @@ beforeEach(() => {
 });
 
 describe('FloatingNav', () => {
-  it('renders Home, Sleep, Focus, Settings and the center Riva button', () => {
+  it.each(['/app', '/focus'])('renders Home, Sleep, Riva, Focus, Settings as flat nav items on %s', (route) => {
     render(
-      <MemoryRouter initialEntries={['/focus']}>
+      <MemoryRouter initialEntries={[route]}>
         <FloatingNav />
       </MemoryRouter>,
     );
     expect(screen.getByText('Home')).toBeInTheDocument();
     expect(screen.getByText('Sleep')).toBeInTheDocument();
+    expect(screen.getByText('Riva')).toBeInTheDocument();
     expect(screen.getByText('Focus')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
-    expect(screen.getByTestId('riva-avatar-stub')).toBeInTheDocument();
-  });
-
-  it('on /app shows the dock without RivaAvatar\'s face, since DayPlannerAvatar covers that there', () => {
-    render(
-      <MemoryRouter initialEntries={['/app']}>
-        <FloatingNav />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText('Home')).toBeInTheDocument();
-    expect(screen.queryByTestId('riva-avatar-stub')).not.toBeInTheDocument();
     expect(screen.getByLabelText(/tap to ask, hold to talk/i)).toBeInTheDocument();
   });
 
-  it('opens the command bar on a quick tap of the Riva pill (under 500ms), does not navigate', () => {
+  it('opens the command bar on a quick tap of Riva (under 500ms), does not navigate', () => {
     render(
       <MemoryRouter initialEntries={['/focus']}>
         <FloatingNav />
@@ -76,7 +62,7 @@ describe('FloatingNav', () => {
     expect(navigateMock).not.toHaveBeenCalledWith('/desktop');
   });
 
-  it('starts listening on a hold of the Riva pill past 500ms, not on a quick tap', () => {
+  it('starts listening on a hold of Riva past 500ms, not on a quick tap', () => {
     vi.useFakeTimers();
     render(
       <MemoryRouter initialEntries={['/focus']}>
@@ -94,7 +80,7 @@ describe('FloatingNav', () => {
     vi.useRealTimers();
   });
 
-  it('opens the command bar on a quick tap of the /app dock too (gesture unchanged there)', () => {
+  it('opens the command bar on a quick tap of Riva on /app too (gesture unchanged there)', () => {
     render(
       <MemoryRouter initialEntries={['/app']}>
         <FloatingNav />
