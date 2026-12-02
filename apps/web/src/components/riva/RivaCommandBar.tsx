@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import {
   Mic, MicOff, Send, Loader2, Sparkles, X,
   Zap, Calendar, Plus, Play, Clock, BellRing, BookOpen,
-  ChevronUp, ChevronDown
+  ChevronUp, ChevronDown, Maximize2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRiva } from '@/hooks/useRiva';
@@ -27,11 +28,19 @@ export function RivaCommandBar() {
     isCommandBarOpen, setIsCommandBarOpen
   } = useRiva();
 
+  const navigate = useNavigate();
   const [inputText, setInputText]   = useState('');
   const [showChips, setShowChips]   = useState(false);
   const [showResponse, setShowResponse] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const responseTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Reveal the bar whenever listening starts, regardless of what triggered it (FloatingNav's
+  // hold-to-talk, DayPlannerAvatar's hero, the OS-shortcut trigger) - this is now the one shared
+  // "Riva is listening" surface everywhere, replacing RivaMic's separate transcript bubble.
+  useEffect(() => {
+    if (isListening) setIsCommandBarOpen(true);
+  }, [isListening, setIsCommandBarOpen]);
 
   // Show response card whenever rivaResponse changes
   useEffect(() => {
@@ -251,6 +260,18 @@ export function RivaCommandBar() {
             backdropFilter: 'blur(28px) saturate(180%)',
           }}
         >
+          {/* Open full console - /desktop (commands/terminal/approvals history). Tapping the
+              Riva pill itself no longer navigates here (it opens this bar instead), so this
+              link keeps the console reachable. */}
+          <button
+            onClick={() => { setIsCommandBarOpen(false); navigate('/desktop'); }}
+            aria-label="Open full Riva console"
+            title="Open full console"
+            className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-primary/10 text-primary hover:bg-primary/20 transition-all"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+
           {/* Chips Toggle */}
           <button
             onClick={() => setShowChips(s => !s)}

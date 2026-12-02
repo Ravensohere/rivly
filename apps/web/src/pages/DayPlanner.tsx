@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Volume2, VolumeX, CalendarClock, Trash2 } from 'lucide-react';
+import { Loader2, CalendarClock, Trash2 } from 'lucide-react';
 import { format, isToday } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import { PageTransition } from '@/components/ui/PageTransition';
@@ -16,7 +16,6 @@ import { ThoughtParkingSheet } from '@/components/mental/ThoughtParkingSheet';
 import { SuggestionsTray } from '@/components/inbox/SuggestionsTray';
 import { FirstActionNudge } from '@/components/onboarding/FirstActionNudge';
 import { DayPlannerAvatar } from '@/components/planner/DayPlannerAvatar';
-import { RivaGlobe } from '@/components/ui/RivaGlobe';
 import { TimeGreeting } from '@/components/planner/TimeGreeting';
 import { DateSelector } from '@/components/planner/DateSelector';
 import { ViewToggle } from '@/components/planner/ViewToggle';
@@ -48,14 +47,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
-import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
 import { useRiva } from '@/hooks/useRiva';
 
 export default function DayPlanner() {
   const navigate = useNavigate();
-  const { session } = useAuth();
   const { rivaResponse } = useRiva();
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<'flow' | 'plan'>('flow');
@@ -190,7 +187,7 @@ export default function DayPlanner() {
 
   const { hasCheckedInToday, saveCheckIn, getCheckInForDate } = useCheckIn();
   const { addThought } = useParkedThoughts();
-  const { getCompletedSessionsCount, sessions: focusSessions } = useFocusSessions();
+  const { getCompletedSessionsCount } = useFocusSessions();
   const { getEventsForDate } = useEvents();
   const { isConnected, fetchGoogleEvents, createGoogleEvent, googleEvents } = useGoogleCalendarSimple();
   
@@ -206,136 +203,6 @@ export default function DayPlanner() {
     skipAction,
     markShown,
   } = useMorningBridge();
-
-  // --- Insight & Audio State ---
-  const [isGettingInsight, setIsGettingInsight] = useState(false);
-  const [insightResult, setInsightData] = useState<{insight: string, audioUrl: string | null} | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [audioRef, setAudioRef] = useState<HTMLAudioElement | null>(null);
-
-  // Stop audio when modal closes
-  useEffect(() => {
-    if (!insightResult && audioRef) {
-      audioRef.pause();
-      setIsPlaying(false);
-    }
-  }, [insightResult, audioRef]);
-
-  const handleOrbClick = async () => {
-    if (isGettingInsight) return;
-    
-    // Check setting
-    let isOnlineAiEnabled = false;
-    try {
-        const item = localStorage.getItem('rivly_online_ai_enabled');
-        isOnlineAiEnabled = item ? JSON.parse(item) : false;
-    } catch (e) { console.error(e); }
-
-    if (!isOnlineAiEnabled) {
-          toast({ title: "AI Companion Disabled", description: "Enable 'AI Companion' in Settings to activate.", });
-         // Simplified Offline Fallback
-         setInsightData({
-            insight: "Your rhythm is steady. Trust your intuition today.",
-            audioUrl: null // No audio for offline fallback
-        });
-        return;
-    }
-
-    setIsGettingInsight(true);
-    toast({ title: "Connecting...", description: "Rivly is sensing your flow." });
-
-    try {
-        // 1. Gather Context (Focus History & Calendar)
-        const threeDaysAgo = new Date();
-        threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
-        const recentFocus = focusSessions.filter(s => new Date(s.date) >= threeDaysAgo);
-        
-        // 2. Call Backend API (Cloudflare Worker)
-        const apiUrl = import.meta.env.VITE_API_URL || '/api';
-        
-        let userName = "Friend";
-        try {
-            const storedName = localStorage.getItem('user_first_name');
-            if (storedName) userName = JSON.parse(storedName);
-        } catch(e) {}
-
-        const response = await fetch(`${apiUrl}/orb-guide`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${session?.access_token}`
-            },
-            body: JSON.stringify({
-                focusHistory: recentFocus,
-                sleepHistory: [],
-                userName: userName
-            })
-        });
-
-        if (!response.ok) {
-            const errorData = await response.json().catch(() => ({}));
-            throw new Error(errorData.error || "Guide unavailable");
-        }
-        
-        const data = await response.json();
-        const insightText = data.insight || "Breathe and find your flow.";
-        
-        // 3. Play Audio
-        if (data.audioBase64) {
-            // Audio from Gemini Live — play the base64 PCM/WAV returned by the backend
-            const audioSrc = `data:audio/wav;base64,${data.audioBase64}`;
-            setInsightData({ insight: insightText, audioUrl: audioSrc });
-            
-            const audio = new Audio(audioSrc);
-            audio.onended = () => setIsPlaying(false);
-            audio.onplay = () => setIsPlaying(true);
-            audio.onpause = () => setIsPlaying(false);
-            setAudioRef(audio);
-            audio.play().catch(console.error);
-        } else {
-            // Fallback: Browser Native TTS (Free)
-            setInsightData({ insight: insightText, audioUrl: null });
-            
-            // Cancel any current speech
-            window.speechSynthesis.cancel();
-            
-            const utterance = new SpeechSynthesisUtterance(insightText);
-            
-            // Try to find a good voice (prioritize Indian English if available, or just English)
-            const voices = window.speechSynthesis.getVoices();
-            const preferredVoice = voices.find(v => v.lang.includes('IN')) || voices.find(v => v.lang.includes('en'));
-            if (preferredVoice) utterance.voice = preferredVoice;
-            
-            utterance.rate = 0.9; // Slightly slower for calmness
-            utterance.pitch = 1.0;
-            
-            utterance.onstart = () => setIsPlaying(true);
-            utterance.onend = () => setIsPlaying(false);
-            utterance.onerror = () => setIsPlaying(false);
-            
-            window.speechSynthesis.speak(utterance);
-        }
-        
-    } catch (e: any) {
-        console.error(e);
-        toast({ 
-            title: "Guide unavailable", 
-            description: e.message || "Could not connect to the Rhythm Guide.",
-            variant: "destructive" 
-        });
-        // Offline Fallback
-        setInsightData({ insight: "The flow is within you. Keep going.", audioUrl: null });
-    } finally {
-        setIsGettingInsight(false);
-    }
-  };
-
-  const toggleAudio = () => {
-      if (!audioRef) return;
-      if (isPlaying) audioRef.pause();
-      else audioRef.play();
-  };
-  // -----------------------------
 
   // Use local timezone date key - CRITICAL for persistence across midnight
   const dateKey = getLocalDateKey(selectedDate);
@@ -753,7 +620,6 @@ export default function DayPlanner() {
   const blocksForDay = blocks;
   const tasksForDay  = unlinkedTasks;
   const completedTasksForDay = completedTasks;
-  const handleGetInsight = handleOrbClick;
 
   return (
     <PageTransition className="flex flex-col flex-1 relative pb-[180px] md:pb-[220px]" style={{ minHeight: '100dvh', background: 'var(--gradient-calm)' }}>
@@ -1139,31 +1005,6 @@ export default function DayPlanner() {
       <CalendarModal open={showCalendar} onOpenChange={setShowCalendar} selectedDate={selectedDate} onDateSelect={(date) => { setSelectedDate(date); }} onAddEvent={(date) => { setSelectedDate(date); setEditingEvent(null); setShowEventForm(true); }} />
       <EventFormModal open={showEventForm} onOpenChange={setShowEventForm} date={selectedDate} editEvent={editingEvent} />
       <EditTaskDialog open={showEditTask} onOpenChange={setShowEditTask} task={editingTask} onSave={handleTaskEditSave} onDelete={handleTaskDelete} onToggle={handleTaskToggleFromEdit} />
-
-      <Dialog open={!!insightResult} onOpenChange={(open) => !open && setInsightData(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <RivaGlobe size={28} />
-              Rhythm Guide
-            </DialogTitle>
-            <DialogDescription className="sr-only">Personalized rhythmic insights and guidance.</DialogDescription>
-          </DialogHeader>
-          <div className="py-6 flex flex-col items-center text-center space-y-4">
-            <RivaGlobe size={72} />
-            <p className="text-lg font-medium leading-relaxed">{insightResult?.insight}</p>
-            {insightResult?.audioUrl && (
-              <Button variant="outline" size="sm" onClick={toggleAudio} className="mt-2 text-primary">
-                {isPlaying ? <VolumeX className="mr-2 h-4 w-4" /> : <Volume2 className="mr-2 h-4 w-4" />}
-                {isPlaying ? 'Pause Voice' : 'Play Voice'}
-              </Button>
-            )}
-          </div>
-          <div className="flex justify-end">
-            <Button onClick={() => setInsightData(null)}>Got it</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </PageTransition>
   );
 }

@@ -1,18 +1,24 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Home, Moon, Zap, Settings } from 'lucide-react';
-import { RivaAvatar } from '@/components/riva/RivaAvatar';
+import { RivaAvatar, type RivaAvatarState } from '@/components/riva/RivaAvatar';
+import { useRiva } from '@/hooks/useRiva';
+import { useHoldToTalk } from '@/hooks/useHoldToTalk';
 
 /**
  * Floating pill nav, Riva centered and raised above the bar. Replaces BottomNav.
  *
  * Arrangement (judgment call, not from a supplied reference - see project notes):
  * Home (day planner, has its own Flow/Plan task-calendar toggle), Sleep & Journal
- * (one entry, the two pages link to each other), Riva (opens the full assistant
- * console at /desktop - the same console the desktop pill's "Open in Rivly" leads
- * to, which already has commands/terminal/execution/outputs), Focus, Settings.
+ * (one entry, the two pages link to each other), Riva, Focus, Settings.
  * Learn and Insights move out of this primary bar - a centered pill reads as a
  * pill only up to about four flanking items; they stay reachable from Settings.
+ *
+ * Riva's center button: tap opens the command bar, hold starts listening - the exact
+ * gesture DayPlannerAvatar already uses on Home (shared via useHoldToTalk), so every page
+ * has one consistent way to reach Riva instead of Home's hero vs. everywhere-else's
+ * separate RivaMic button. The full assistant console at /desktop is still reachable -
+ * from the command bar's own "Open full console" link, not from a tap here anymore.
  */
 const navItems = [
   { path: '/app',      label: 'Home',    icon: Home     },
@@ -87,10 +93,18 @@ function NavButton({ path, label, Icon, isActive, onClick }: { path: string; lab
 export function FloatingNav() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { isListening, isProcessing, startListening, stopListening, setIsCommandBarOpen } = useRiva();
+  const { onPointerDown, onPointerUp, onPointerLeave, onPointerCancel } = useHoldToTalk({
+    isListening,
+    startListening,
+    stopListening,
+    openCommandBar: () => setIsCommandBarOpen(true),
+  });
 
   if (HIDDEN_NAV_ROUTES.some((r) => location.pathname.startsWith(r))) return null;
 
   const isRivaActive = location.pathname === '/desktop';
+  const rivaState: RivaAvatarState = isListening ? 'listening' : isProcessing ? 'thinking' : 'idle';
 
   return (
     <motion.nav
@@ -126,11 +140,15 @@ export function FloatingNav() {
           ))}
         </div>
 
-        {/* Riva - raised above the bar, centered */}
+        {/* Riva - raised above the bar, centered. Tap opens the command bar, hold starts
+            listening (useHoldToTalk - same gesture as DayPlannerAvatar on Home). */}
         <motion.button
           type="button"
-          aria-label="Riva - open the assistant console"
-          onClick={() => navigate('/desktop')}
+          aria-label="Riva - tap to ask, hold to talk"
+          onPointerDown={onPointerDown}
+          onPointerUp={onPointerUp}
+          onPointerLeave={onPointerLeave}
+          onPointerCancel={onPointerCancel}
           whileTap={{ scale: 0.9 }}
           className="absolute left-1/2 rounded-full flex items-center justify-center"
           style={{
@@ -143,7 +161,7 @@ export function FloatingNav() {
             boxShadow: '0 8px 24px -8px hsl(6 6% 4% / 0.6)',
           }}
         >
-          <RivaAvatar size={34} trackCursor={false} />
+          <RivaAvatar state={rivaState} size={34} trackCursor={false} />
         </motion.button>
       </div>
     </motion.nav>

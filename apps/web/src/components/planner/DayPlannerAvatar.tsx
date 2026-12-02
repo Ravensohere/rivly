@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { RivaAvatar, type RivaAvatarState } from '@/components/riva/RivaAvatar';
 import { useRiva } from '@/hooks/useRiva';
+import { useHoldToTalk } from '@/hooks/useHoldToTalk';
 import { useRhythmOrbContext } from '@/contexts/RhythmOrbContext';
 
 interface DayPlannerAvatarProps {
@@ -15,8 +16,8 @@ const SIZE_PX: Record<'sm' | 'md' | 'lg', number> = { sm: 96, md: 160, lg: 192 }
 /**
  * Drop-in replacement for the old `<RhythmOrb size="md" />` on DayPlanner's home screen,
  * rendering RivaAvatar instead while carrying over RhythmOrb's interaction logic verbatim:
- * hold-to-talk (500ms threshold), tap-to-open-command-bar, and mic-level-reactive listening.
- * This is the home screen's only voice entry point (RivaMic is deliberately hidden here).
+ * hold-to-talk (500ms threshold), tap-to-open-command-bar, and mic-level-reactive listening,
+ * now shared via useHoldToTalk so FloatingNav's Riva pill uses the identical gesture elsewhere.
  *
  * State priority (approved design): voice state (useRiva) wins whenever active; otherwise the
  * RhythmOrbContext mood (focused/overwhelmed/settled, neutral->idle) shows at rest.
@@ -32,8 +33,6 @@ export function DayPlannerAvatar({ size = 'md', className = '' }: DayPlannerAvat
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const pointerDownTime = useRef<number>(0);
-  const pointerDownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Ported verbatim from RhythmOrb.tsx: live mic-level tracking while listening, used to scale
   // the avatar's listening pulse. Kept even though RivaAvatar doesn't yet read audioLevel —
@@ -94,49 +93,16 @@ export function DayPlannerAvatar({ size = 'md', className = '' }: DayPlannerAvat
     };
   }, [isListening]);
 
-  const handlePointerDown = () => {
-    pointerDownTime.current = Date.now();
-    pointerDownTimerRef.current = setTimeout(() => {
-      if (!isListening) {
-        startListening();
-        setShowTooltip(true);
-        setTimeout(() => setShowTooltip(false), 2000);
-      }
-    }, 500);
-  };
-
-  const handlePointerUp = () => {
-    if (pointerDownTimerRef.current) {
-      clearTimeout(pointerDownTimerRef.current);
-      pointerDownTimerRef.current = null;
-    }
-    const holdDuration = Date.now() - pointerDownTime.current;
-    if (holdDuration > 500) {
-      if (isListening) {
-        stopListening();
-      }
-    } else {
-      setIsCommandBarOpen(true);
-      if (isListening) {
-        stopListening();
-      }
-    }
-    pointerDownTime.current = 0;
-  };
-
-  const handlePointerLeave = () => {
-    if (pointerDownTimerRef.current) {
-      clearTimeout(pointerDownTimerRef.current);
-      pointerDownTimerRef.current = null;
-    }
-    if (pointerDownTime.current > 0 && isListening) {
-      const holdDuration = Date.now() - pointerDownTime.current;
-      if (holdDuration > 500) {
-        stopListening();
-      }
-      pointerDownTime.current = 0;
-    }
-  };
+  const { onPointerDown, onPointerUp, onPointerLeave, onPointerCancel } = useHoldToTalk({
+    isListening,
+    startListening,
+    stopListening,
+    openCommandBar: () => setIsCommandBarOpen(true),
+    onHoldStart: () => {
+      setShowTooltip(true);
+      setTimeout(() => setShowTooltip(false), 2000);
+    },
+  });
 
   // Priority rule: voice state wins whenever active; mood shows only at rest.
   const state: RivaAvatarState = isListening
@@ -152,10 +118,10 @@ export function DayPlannerAvatar({ size = 'md', className = '' }: DayPlannerAvat
   return (
     <div
       className={`relative inline-flex ${className}`}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      onPointerLeave={handlePointerLeave}
-      onPointerCancel={handlePointerLeave}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerLeave={onPointerLeave}
+      onPointerCancel={onPointerCancel}
       onMouseEnter={() => setShowTooltip(true)}
       onMouseLeave={() => setShowTooltip(false)}
     >

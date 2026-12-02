@@ -51,9 +51,11 @@ const MOTION_SCALE: Record<RivaMotionIntensity, { pull: number; blinkSpeed: numb
  * (the research's U01 explicitly says gaze tracking isn't documented for Nixi) — requested
  * directly as new, distinctive behavior for this avatar, not a claim about Nixi having it.
  *
- * Lives alongside Rivly's own LivingOrb.tsx (the calm breathing-orb identity, kept where it
- * already works) rather than replacing it — this is the second, more expressive/interactive
- * avatar, used for the desktop-control surface and (via DayPlannerAvatar) the home screen.
+ * Previously coexisted with LivingOrb.tsx (the old plain breathing-glow orb, no face) on
+ * RivaMic's floating button and FocusSetup's hero. Both now use RivaAvatar instead - LivingOrb
+ * had no remaining callers after that and was deleted (see MERGE_LOG.md). RivaAvatar is the one
+ * avatar identity: the desktop-control surface, DayPlannerAvatar (home), FocusSetup's hero, and
+ * FloatingNav's Riva pill all render it.
  *
  * Mood states (focused/overwhelmed/settled) render RhythmOrbContext's mood as eye expressions
  * rather than a separate component; voice state always wins over mood (see glowColor below and

@@ -100,7 +100,6 @@ vi.mock('@/components/onboarding/FirstActionNudge', () => ({
 vi.mock('@/components/planner/DayPlannerAvatar', () => ({
   DayPlannerAvatar: ({ size }: any) => <div data-testid="day-planner-avatar">{size}</div>,
 }));
-vi.mock('@/components/ui/RivaGlobe', () => ({ RivaGlobe: () => <div data-testid="riva-globe" /> }));
 vi.mock('@/components/planner/TimeGreeting', () => ({
   TimeGreeting: ({ hasCheckedIn }: any) => (
     <div data-testid="time-greeting">{hasCheckedIn ? 'checked-in' : 'not-checked-in'}</div>

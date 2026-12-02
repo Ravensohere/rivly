@@ -5,7 +5,7 @@ import { Play, BookOpen, Briefcase, Palette, Sparkles, TreePine, Users } from 'l
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
-import { LivingOrb } from '@/components/ui/LivingOrb';
+import { RivaAvatar } from '@/components/riva/RivaAvatar';
 import { TimeBlock, Task } from '@/types';
 import { FocusPurpose } from '@/hooks/useFocusSessions';
 
@@ -55,17 +55,14 @@ export function FocusSetup({ blocks, tasks, onStartFocus }: FocusSetupProps) {
       className="flex flex-col items-center justify-center flex-1 p-6 pb-24 bg-background page-container"
     >
       <div className="w-full max-w-sm space-y-6">
-        {/* Living Orb Hero */}
+        {/* Riva Hero - matches DayPlannerAvatar's hero treatment instead of the old orb */}
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.1, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
           className="flex justify-center"
         >
-          <LivingOrb 
-            state="idle"
-            className="w-32 h-32"
-          />
+          <RivaAvatar state="idle" size={128} trackCursor={false} />
         </motion.div>
 
         {/* Header */}
