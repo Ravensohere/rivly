@@ -15,6 +15,7 @@ import { processOfflineCommand } from '@/lib/riva-offline';
 import { useUserPreferences } from './useUserPreferences';
 import { useLearningPaths } from './useLearningPaths';
 import { useShoppingList } from './useShoppingList';
+import { useFocusSessions } from './useFocusSessions';
 import { supabase } from '@/integrations/supabase/client';
 import { extractTasksFromSpeech } from '@/lib/speechParser';
 import { getUpcomingEvents, getTodayEvent, buildEventMorningMessage } from '@/lib/indianCalendar';
@@ -59,6 +60,7 @@ export function useRivaLogic() {
     updatePathMetadata,
   } = useLearningPaths();
   const { items: shoppingItems, addItem: addShoppingItem, removeByText: removeShoppingByText, clearAll: clearShoppingList } = useShoppingList();
+  const { sessions: focusSessions } = useFocusSessions();
   const [shoppingListOpen, setShoppingListOpen] = useState(false);
 
   const fetchCredits = useCallback(async () => {
@@ -1048,6 +1050,31 @@ export function useRivaLogic() {
     return message;
   }, [getUnfinishedTasks, speak, addBlock]);
 
+  // Rhythm Guide - a real paid feature (worker's /orb-guide, a Groq call analysing focus-session
+  // patterns for overwhelm) that lost its only frontend caller when the old RivaGlobe-era dialog
+  // was removed from DayPlanner.tsx. Re-homed here as a Riva command instead of a page-specific
+  // dialog, so it works the same way from any page, through the one shared response surface.
+  const getRhythmGuide = useCallback(async () => {
+    if (focusSessions.length === 0) {
+      const message = "You haven't logged any focus sessions yet - do a few, then ask me again and I'll look for patterns.";
+      setRivaResponse({ message, action: 'rhythm_guide' });
+      return message;
+    }
+    setIsProcessing(true);
+    try {
+      const { insight } = await api.riva.rhythmGuide(focusSessions, userName);
+      setRivaResponse({ message: insight, action: 'rhythm_guide' });
+      speak(insight);
+      return insight;
+    } catch (err) {
+      const message = "I couldn't put together your rhythm insight right now - try again in a bit.";
+      setRivaResponse({ message, action: 'rhythm_guide' });
+      return message;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, [focusSessions, userName, speak]);
+
   // Trigger daily plan check when app loads
   const checkAndPromptDailyPlan = useCallback(async () => {
     // Wait for tasks to load
@@ -1082,6 +1109,7 @@ export function useRivaLogic() {
     checkAndPromptDailyPlan,
     promptDailyPlan,
     createBalancedPlan,
+    getRhythmGuide,
     shoppingItems,
     shoppingListOpen,
     setShoppingListOpen,

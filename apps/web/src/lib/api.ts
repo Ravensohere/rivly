@@ -119,7 +119,13 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ query, maxResults }),
       });
-    }
+    },
+    rhythmGuide: (focusHistory: unknown[], userName: string) => {
+      return fetchWithAuth('/orb-guide', {
+        method: 'POST',
+        body: JSON.stringify({ focusHistory, userName }),
+      });
+    },
   },
 
   payment: {

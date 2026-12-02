@@ -651,7 +651,7 @@ export default function DayPlanner() {
             filter: 'blur(50px)',
           }}
         />
-        {/* Soft centre pulse — behind the orb */}
+        {/* Soft centre pulse — behind the avatar */}
         <motion.div
           animate={{ opacity: [0.4, 0.7, 0.4], scale: [1, 1.15, 1] }}
           transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut', delay: 1 }}
@@ -713,7 +713,10 @@ export default function DayPlanner() {
 
 
       {/* ═══════════════════════════════════════════════
-          ORB HERO STAGE   (premium 3D redesign)
+          RIVA HERO STAGE — DayPlannerAvatar, not a decorative orb.
+          Comment block kept its pre-redesign "orb" naming after RivaAvatar
+          replaced the old LivingOrb here; renamed so it stops reading as a
+          second avatar on re-inspection (see MERGE_LOG.md).
       ═══════════════════════════════════════════════ */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
@@ -726,7 +729,7 @@ export default function DayPlanner() {
           gap: '0',
         }}
       >
-        {/* Giant diffuse radial behind orb */}
+        {/* Giant diffuse radial behind the avatar */}
         <div style={{
           position: 'absolute',
           top: '50%', left: '50%',
@@ -738,7 +741,7 @@ export default function DayPlanner() {
           pointerEvents: 'none', zIndex: 0,
         }} />
 
-        {/* ORB */}
+        {/* DayPlannerAvatar (RivaAvatar) - the one expressive Riva face on Home */}
         <div style={{ position: 'relative', zIndex: 1, marginBottom: '-0.25rem' }}>
           <DayPlannerAvatar size="md" />
         </div>

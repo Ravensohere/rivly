@@ -3,13 +3,16 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
   Mic, MicOff, Send, Loader2, Sparkles, X,
-  Zap, Calendar, Plus, Play, Clock, BellRing, BookOpen,
+  Zap, Calendar, Plus, Play, Clock, BellRing, BookOpen, Waves,
   ChevronUp, ChevronDown, Maximize2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRiva } from '@/hooks/useRiva';
 
-// Quick-command chip definitions (7 P0 commands)
+// Quick-command chip definitions. Most run through processTranscript (Riva's NLU text
+// path); Rhythm Guide is a deterministic one-button action (no text to parse), so its cmd
+// is a sentinel handleChip special-cases to call getRhythmGuide directly instead.
+const RHYTHM_GUIDE_CMD = '__rhythm_guide__';
 const QUICK_CMDS = [
   { label: 'Plan my day', icon: Calendar,  cmd: 'Plan my day' },
   { label: "What's next",  icon: Zap,       cmd: "What's next?" },
@@ -18,6 +21,7 @@ const QUICK_CMDS = [
   { label: 'Start focus',  icon: Play,      cmd: 'Start focus for 25 minutes' },
   { label: 'Explain',      icon: BookOpen,  cmd: 'Explain ' },
   { label: 'Reminder',     icon: BellRing,  cmd: 'Set reminder for ' },
+  { label: 'Rhythm Guide', icon: Waves,     cmd: RHYTHM_GUIDE_CMD },
 ];
 
 export function RivaCommandBar() {
@@ -25,7 +29,7 @@ export function RivaCommandBar() {
     isListening, isProcessing, transcript, interimTranscript,
     rivaResponse, startListening, stopListening,
     processTranscript, credits, error, isSupported,
-    isCommandBarOpen, setIsCommandBarOpen
+    isCommandBarOpen, setIsCommandBarOpen, getRhythmGuide
   } = useRiva();
 
   const navigate = useNavigate();
@@ -87,6 +91,12 @@ export function RivaCommandBar() {
   };
 
   const handleChip = (cmd: string) => {
+    if (cmd === RHYTHM_GUIDE_CMD) {
+      setShowChips(false);
+      setIsCommandBarOpen(false);
+      getRhythmGuide();
+      return;
+    }
     // If ends with space, focus input for user to complete
     if (cmd.endsWith(' ')) {
       setInputText(cmd);
