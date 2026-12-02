@@ -137,8 +137,10 @@ export function FloatingNav() {
             <NavButton key={path} path={path} label={label} Icon={Icon} isActive={location.pathname === path} onClick={() => navigate(path)} />
           ))}
 
-          {/* Center spacer - the raised Riva button sits visually above this gap */}
-          <div className="flex-1 h-full" aria-hidden="true" />
+          {/* Center spacer - the raised Riva button sits visually above this gap.
+              Dropped when the button itself is hidden (on /app), so the remaining
+              4 buttons space evenly across the bar instead of leaving a hole. */}
+          {!hideRivaButton && <div className="flex-1 h-full" aria-hidden="true" />}
 
           {navItemsRight.map(({ path, label, icon: Icon }) => (
             <NavButton key={path} path={path} label={label} Icon={Icon} isActive={location.pathname === path} onClick={() => navigate(path)} />
