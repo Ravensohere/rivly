@@ -145,6 +145,13 @@ export const api = {
     cancel: () => fetchWithAuth('/payment/cancel-subscription', { method: 'POST', body: '{}' }),
   },
 
+  pairing: {
+    info: (code: string) => fetchWithAuth(`/pair/${encodeURIComponent(code)}/info`),
+    approve: (code: string) => fetchWithAuth(`/pair/${encodeURIComponent(code)}/approve`, { method: 'POST' }),
+    listDevices: () => fetchWithAuth('/pair/devices'),
+    revoke: (deviceId: string) => fetchWithAuth(`/pair/devices/${encodeURIComponent(deviceId)}/revoke`, { method: 'POST' }),
+  },
+
   inbox: {
     status: () => fetchWithAuth('/inbox/status'),
     scan: () => fetchWithAuth('/inbox/scan', { method: 'POST', body: '{}' }),

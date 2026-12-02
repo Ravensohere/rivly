@@ -56,9 +56,11 @@ export default function AuthCallbackPage() {
           // to /app out from under whatever they just navigated to. Pre-existing, narrow
           // (1-1.5s) window, not fixed here (contrast-only card scope). See auth-callback.md.
           setTimeout(() => {
-            console.log('[AuthCallback] Navigating to /app with reload');
+            const target = sessionStorage.getItem('postLoginRedirect');
+            if (target) sessionStorage.removeItem('postLoginRedirect');
+            console.log('[AuthCallback] Navigating to', target || '/app', 'with reload');
             // Force a hard reload as requested to ensure fresh state
-            window.location.href = '/app';
+            window.location.href = target || '/app';
           }, 1500);
         } else {
           console.warn('[AuthCallback] No session found, retrying...');
@@ -78,7 +80,9 @@ export default function AuthCallbackPage() {
           console.log('[AuthCallback] Session established on retry');
           setStatus('success');
           setTimeout(() => {
-            window.location.href = '/app';
+            const target = sessionStorage.getItem('postLoginRedirect');
+            if (target) sessionStorage.removeItem('postLoginRedirect');
+            window.location.href = target || '/app';
           }, 1000);
         }
       } catch (err) {

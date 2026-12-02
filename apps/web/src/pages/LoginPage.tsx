@@ -21,9 +21,19 @@ export default function LoginPage() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const navigate = useNavigate();
 
+  // Set only by PairDevicePage before sending the user here to sign in - lets a
+  // desktop-pairing approval survive a login round trip instead of always landing on
+  // /app regardless of where the user actually came from. Unset for every other login,
+  // so this is a no-op change to the existing flow.
+  const postLoginRedirect = () => {
+    const target = sessionStorage.getItem('postLoginRedirect');
+    if (target) sessionStorage.removeItem('postLoginRedirect');
+    navigate(target || '/app');
+  };
+
   const handleGuestLogin = async () => {
     await signInAsGuest();
-    navigate('/app');
+    postLoginRedirect();
   };
 
   const handleGoogle = async () => {
@@ -47,7 +57,7 @@ export default function LoginPage() {
         : await signUp(email, password, name || email.split('@')[0]);
     setLoading(false);
     if (result && !('error' in result)) {
-      navigate('/app');
+      postLoginRedirect();
     }
   };
 

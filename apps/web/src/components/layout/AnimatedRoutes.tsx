@@ -31,6 +31,7 @@ const LandingPage = lazy(() => import('@/pages/LandingPage'));
 const DesktopControlPage = lazy(() => import('@/pages/DesktopControlPage'));
 const NotchPage = lazy(() => import('@/pages/NotchPage'));
 const DesktopSettingsPage = lazy(() => import('@/pages/DesktopSettingsPage'));
+const PairDevicePage = lazy(() => import('@/pages/PairDevicePage'));
 
 export function AnimatedRoutes() {
   const location = useLocation();
@@ -105,6 +106,9 @@ export function AnimatedRoutes() {
               loaded same-machine against Nova's local backend — no Supabase session involved. */}
           <Route path="/desktop/notch" element={<NotchPage />} />
           <Route path="/desktop/settings" element={<DesktopSettingsPage />} />
+          {/* Public: handles its own sign-in redirect internally (see PairDevicePage.tsx) so
+              the ?code= query param survives the /login round trip. */}
+          <Route path="/pair" element={<PairDevicePage />} />
 
           {/* Catch-all */}
           <Route path="*" element={<NotFound />} />
