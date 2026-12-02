@@ -62,7 +62,7 @@ describe('POST /api/orb-guide', () => {
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'key-2');
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json() as { data: { error: string } };
     expect(body.data.error).toBe('insufficient_credits');
     expect(generateOrbGuideMock).not.toHaveBeenCalled();
   });
@@ -72,7 +72,7 @@ describe('POST /api/orb-guide', () => {
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'same-key');
-    const body = await res.json();
+    const body = await res.json() as { insight: string };
     expect(body.insight).toBe('cached insight');
     expect(generateOrbGuideMock).not.toHaveBeenCalled();
     expect(rpcMock).toHaveBeenCalledTimes(1); // reserve only - no settle/refund call for a replay
@@ -96,7 +96,7 @@ describe('POST /api/orb-guide', () => {
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'key-4');
-    const body = await res.json();
+    const body = await res.json() as { insight: string };
     expect(body.insight).toBe('a real insight');
     expect(rpcMock).toHaveBeenNthCalledWith(2, 'settle_credit_transaction', { p_transaction_id: 't1', p_result_text: 'a real insight' });
   });

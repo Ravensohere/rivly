@@ -16,6 +16,7 @@ import waitlistRoutes from './routes/waitlist';
 import paymentRoutes from './routes/payment';
 import inboxRoutes from './routes/inbox';
 import relayRoutes from './routes/relay';
+import pairingRoutes from './routes/pairing';
 import { handleRivaLiveWebSocket } from './routes/riva-live';
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
@@ -38,6 +39,9 @@ app.route('/api/admin', adminRoutes);
 app.route('/api/waitlist', waitlistRoutes);
 app.route('/api/payment', paymentRoutes);
 app.route('/api/inbox', inboxRoutes);
+// Browser-facing pairing approval - needs the verified Supabase identity, so this one
+// deliberately IS under /api/* (see routes/pairing.ts).
+app.route('/api/pair', pairingRoutes);
 // Deliberately NOT under /api/* — this group uses its own device-secret auth (relay.ts), not the
 // Supabase JWT authMiddleware applied above to /api/*. See MERGE_LOG.md for why.
 app.route('/relay', relayRoutes);

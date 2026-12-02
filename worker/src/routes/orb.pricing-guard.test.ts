@@ -31,7 +31,7 @@ describe('POST /api/orb-guide - unpriced feature stays unavailable', () => {
       { GROQ_API_KEY: 'x' } as any,
     );
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = await res.json() as { details: string };
     expect(body.details).toContain('pricing not configured');
     expect(rpcMock).not.toHaveBeenCalled();
     expect(generateOrbGuideMock).not.toHaveBeenCalled();

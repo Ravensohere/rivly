@@ -48,10 +48,11 @@ relayRoutes.use('/devices/:deviceId/*', async (c, next) => {
   const secret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
   if (!secret) return c.json({ error: 'missing bearer token' }, 401);
 
-  const row = await c.env.DESKTOP_RELAY_DB.prepare('SELECT secret_hash FROM desktop_devices WHERE id = ?')
+  const row = await c.env.DESKTOP_RELAY_DB.prepare('SELECT secret_hash, revoked_at FROM desktop_devices WHERE id = ?')
     .bind(deviceId)
-    .first<{ secret_hash: string }>();
+    .first<{ secret_hash: string; revoked_at: string | null }>();
   if (!row) return c.json({ error: 'unknown device' }, 404);
+  if (row.revoked_at) return c.json({ error: 'device access revoked' }, 403);
 
   const incomingHash = await sha256Hex(secret);
   if (incomingHash !== row.secret_hash) return c.json({ error: 'invalid secret' }, 401);
@@ -212,6 +213,75 @@ relayRoutes.patch('/devices/:deviceId/commands/:id', async (c) => {
     .bind(id)
     .first();
   return c.json({ command });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// Browser-assisted pairing — desktop-facing half. The browser-facing approval
+// endpoints (which need a verified Supabase identity) live in routes/pairing.ts,
+// mounted under /api/pair so they inherit the global authMiddleware; these two
+// stay unauthenticated like /devices/register, since the desktop has no Supabase
+// session. See 0002_device_pairing.sql for the schema and the accepted trust
+// model (codes/poll tokens are bearer secrets, not constant-time compared -
+// same documented acceptance as /devices/register above).
+// ───────────────────────────────────────────────────────────────────────────
+
+const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O/1/I/L - typed by hand
+function randomPairingCode(length = 8): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, (b) => PAIRING_CODE_ALPHABET[b % PAIRING_CODE_ALPHABET.length]).join('');
+}
+
+// POST /relay/pair/start  { device_id }  — the desktop must already be registered
+// (POST /devices/register) before pairing. Generates a short human-typeable code for
+// the browser page and a separate long poll_token for the desktop's own polling, 10
+// minute TTL. Returns both in plaintext once; only their hashes are ever stored.
+relayRoutes.post('/pair/start', async (c) => {
+  const body = await c.req.json<{ device_id?: string }>().catch(() => ({}) as { device_id?: string });
+  const deviceId = body.device_id;
+  if (!deviceId) return c.json({ error: 'device_id required' }, 400);
+
+  const device = await c.env.DESKTOP_RELAY_DB.prepare('SELECT id FROM desktop_devices WHERE id = ?')
+    .bind(deviceId)
+    .first();
+  if (!device) return c.json({ error: 'unknown device - register it first' }, 404);
+
+  const code = randomPairingCode();
+  const pollToken = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
+  const codeHash = await sha256Hex(code);
+  const pollTokenHash = await sha256Hex(pollToken);
+  const id = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+  await c.env.DESKTOP_RELAY_DB.prepare(
+    'INSERT INTO device_pairings (id, device_id, code_hash, poll_token_hash, status, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+    .bind(id, deviceId, codeHash, pollTokenHash, 'pending', expiresAt)
+    .run();
+
+  const frontend = (c.env.FRONTEND_URL || 'https://rivly.in').replace(/\/$/, '');
+  return c.json({ code, poll_token: pollToken, expires_at: expiresAt, approve_url: `${frontend}/pair?code=${code}` });
+});
+
+// GET /relay/pair/poll?poll_token=...  — the desktop polls this (no auth beyond the
+// poll_token itself) until status flips to 'approved'. Never returns a secret - the
+// desktop already holds its own device secret from /devices/register; this just tells
+// it when it's safe to start using it.
+relayRoutes.get('/pair/poll', async (c) => {
+  const pollToken = c.req.query('poll_token');
+  if (!pollToken) return c.json({ error: 'poll_token required' }, 400);
+
+  const pollTokenHash = await sha256Hex(pollToken);
+  const row = await c.env.DESKTOP_RELAY_DB.prepare(
+    'SELECT status, expires_at FROM device_pairings WHERE poll_token_hash = ?',
+  )
+    .bind(pollTokenHash)
+    .first<{ status: string; expires_at: string }>();
+
+  if (!row) return c.json({ status: 'unknown' }, 404);
+  if (row.status === 'pending' && new Date(row.expires_at).getTime() < Date.now()) {
+    return c.json({ status: 'expired' });
+  }
+  return c.json({ status: row.status });
 });
 
 export default relayRoutes;
