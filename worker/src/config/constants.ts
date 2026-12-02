@@ -95,6 +95,16 @@ export const MODEL_FOR_TASK = {
   learning_path: AI_MODELS.quality,   // user pays 60 credits — quality IS the product
 } as const;
 
+/**
+ * Explicit, server-controlled credit price per feature. `null` means
+ * "not yet priced" — the route must refuse to run (never invoke the
+ * provider, never charge) until a real number is set here. Do not guess a
+ * number to unblock a feature; an unpriced feature stays unavailable.
+ */
+export const CREDIT_COSTS: Record<string, number | null> = {
+  orb_guide: null, // reconnected 2026-12-02 after being dead-code for a while; price not yet set
+} as const;
+
 // AI Configuration
 export const AI_CONFIG = {
   groq: {

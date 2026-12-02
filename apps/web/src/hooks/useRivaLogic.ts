@@ -1062,12 +1062,20 @@ export function useRivaLogic() {
     }
     setIsProcessing(true);
     try {
-      const { insight } = await api.riva.rhythmGuide(focusSessions, userName);
-      setRivaResponse({ message: insight, action: 'rhythm_guide' });
-      speak(insight);
-      return insight;
-    } catch (err) {
-      const message = "I couldn't put together your rhythm insight right now - try again in a bit.";
+      const idempotencyKey = crypto.randomUUID();
+      const result = await api.riva.rhythmGuide(focusSessions, userName, idempotencyKey);
+      if (result?.data?.error === 'insufficient_credits') {
+        const message = "You're out of credits - top up to use Rhythm Guide.";
+        setRivaResponse({ message, action: 'rhythm_guide' });
+        return message;
+      }
+      setRivaResponse({ message: result.insight, action: 'rhythm_guide' });
+      speak(result.insight);
+      return result.insight;
+    } catch (err: any) {
+      const message = err?.message?.includes('pricing not configured')
+        ? "Rhythm Guide isn't available yet."
+        : "I couldn't put together your rhythm insight right now - try again in a bit.";
       setRivaResponse({ message, action: 'rhythm_guide' });
       return message;
     } finally {

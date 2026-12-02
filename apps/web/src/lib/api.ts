@@ -120,9 +120,10 @@ export const api = {
         body: JSON.stringify({ query, maxResults }),
       });
     },
-    rhythmGuide: (focusHistory: unknown[], userName: string) => {
+    rhythmGuide: (focusHistory: unknown[], userName: string, idempotencyKey: string) => {
       return fetchWithAuth('/orb-guide', {
         method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({ focusHistory, userName }),
       });
     },
