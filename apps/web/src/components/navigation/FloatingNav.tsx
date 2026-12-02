@@ -19,6 +19,10 @@ import { useHoldToTalk } from '@/hooks/useHoldToTalk';
  * has one consistent way to reach Riva instead of Home's hero vs. everywhere-else's
  * separate RivaMic button. The full assistant console at /desktop is still reachable -
  * from the command bar's own "Open full console" link, not from a tap here anymore.
+ *
+ * Hidden on /app specifically: DayPlannerAvatar already renders Riva there (bigger, same
+ * tap/hold gesture, mood-tinted), so showing this pill too put two Riva faces on screen
+ * at once. Everywhere else the pill stays - it's the only Riva presence on those pages.
  */
 const navItems = [
   { path: '/app',      label: 'Home',    icon: Home     },
@@ -104,6 +108,7 @@ export function FloatingNav() {
   if (HIDDEN_NAV_ROUTES.some((r) => location.pathname.startsWith(r))) return null;
 
   const isRivaActive = location.pathname === '/desktop';
+  const hideRivaButton = location.pathname === '/app';
   const rivaState: RivaAvatarState = isListening ? 'listening' : isProcessing ? 'thinking' : 'idle';
 
   return (
@@ -141,28 +146,31 @@ export function FloatingNav() {
         </div>
 
         {/* Riva - raised above the bar, centered. Tap opens the command bar, hold starts
-            listening (useHoldToTalk - same gesture as DayPlannerAvatar on Home). */}
-        <motion.button
-          type="button"
-          aria-label="Riva - tap to ask, hold to talk"
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
-          onPointerLeave={onPointerLeave}
-          onPointerCancel={onPointerCancel}
-          whileTap={{ scale: 0.9 }}
-          className="absolute left-1/2 rounded-full flex items-center justify-center"
-          style={{
-            top: '-1.1rem',
-            marginLeft: '-2.1rem',
-            width: '4.2rem',
-            height: '4.2rem',
-            background: 'hsl(6 6% 4% / 0.92)',
-            border: isRivaActive ? '2px solid hsl(var(--primary))' : '2px solid hsl(var(--border) / 0.5)',
-            boxShadow: '0 8px 24px -8px hsl(6 6% 4% / 0.6)',
-          }}
-        >
-          <RivaAvatar state={rivaState} size={34} trackCursor={false} />
-        </motion.button>
+            listening (useHoldToTalk - same gesture as DayPlannerAvatar on Home). Hidden on
+            /app - DayPlannerAvatar already fills this role there, bigger. */}
+        {!hideRivaButton && (
+          <motion.button
+            type="button"
+            aria-label="Riva - tap to ask, hold to talk"
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
+            onPointerLeave={onPointerLeave}
+            onPointerCancel={onPointerCancel}
+            whileTap={{ scale: 0.9 }}
+            className="absolute left-1/2 rounded-full flex items-center justify-center"
+            style={{
+              top: '-1.1rem',
+              marginLeft: '-2.1rem',
+              width: '4.2rem',
+              height: '4.2rem',
+              background: 'hsl(6 6% 4% / 0.92)',
+              border: isRivaActive ? '2px solid hsl(var(--primary))' : '2px solid hsl(var(--border) / 0.5)',
+              boxShadow: '0 8px 24px -8px hsl(6 6% 4% / 0.6)',
+            }}
+          >
+            <RivaAvatar state={rivaState} size={34} trackCursor={false} />
+          </motion.button>
+        )}
       </div>
     </motion.nav>
   );

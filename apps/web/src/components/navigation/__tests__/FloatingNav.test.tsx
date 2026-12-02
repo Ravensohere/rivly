@@ -40,7 +40,7 @@ beforeEach(() => {
 describe('FloatingNav', () => {
   it('renders Home, Sleep, Focus, Settings and the center Riva button', () => {
     render(
-      <MemoryRouter initialEntries={['/app']}>
+      <MemoryRouter initialEntries={['/focus']}>
         <FloatingNav />
       </MemoryRouter>,
     );
@@ -51,9 +51,20 @@ describe('FloatingNav', () => {
     expect(screen.getByTestId('riva-avatar-stub')).toBeInTheDocument();
   });
 
-  it('opens the command bar on a quick tap of the Riva pill (under 500ms), does not navigate', () => {
+  it('hides the center Riva button on /app, since DayPlannerAvatar already covers it there', () => {
     render(
       <MemoryRouter initialEntries={['/app']}>
+        <FloatingNav />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Home')).toBeInTheDocument();
+    expect(screen.queryByTestId('riva-avatar-stub')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/tap to ask, hold to talk/i)).not.toBeInTheDocument();
+  });
+
+  it('opens the command bar on a quick tap of the Riva pill (under 500ms), does not navigate', () => {
+    render(
+      <MemoryRouter initialEntries={['/focus']}>
         <FloatingNav />
       </MemoryRouter>,
     );
@@ -68,7 +79,7 @@ describe('FloatingNav', () => {
   it('starts listening on a hold of the Riva pill past 500ms, not on a quick tap', () => {
     vi.useFakeTimers();
     render(
-      <MemoryRouter initialEntries={['/app']}>
+      <MemoryRouter initialEntries={['/focus']}>
         <FloatingNav />
       </MemoryRouter>,
     );
