@@ -115,7 +115,7 @@ export default function LoginPage() {
                 <span
                   className="text-white"
                   style={{
-                    fontFamily: "'Fraunces', Georgia, serif",
+                    fontFamily: "'Newsreader', Georgia, serif",
                     fontStyle: 'italic',
                     fontSize: '1.4rem',
                     fontWeight: 400,
@@ -152,7 +152,7 @@ export default function LoginPage() {
               }}
             >
               {mode === 'signin' ? 'Sign in to continue your daily ' : 'Start your daily '}
-              <em style={{ fontFamily: "'Fraunces', Georgia, serif", color: 'hsl(var(--primary))' }}>
+              <em style={{ fontFamily: "'Newsreader', Georgia, serif", color: 'hsl(var(--primary))' }}>
                 flow
               </em>
             </p>

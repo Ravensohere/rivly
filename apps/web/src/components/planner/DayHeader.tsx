@@ -52,7 +52,7 @@ export function DayHeader({
           className="flex justify-center" style={{ paddingTop: '0.05rem', paddingBottom: '0.1rem' }}
         >
           <span style={{
-            fontFamily: todayCheck ? "'Fraunces', Georgia, serif" : "'Work Sans', sans-serif",
+            fontFamily: todayCheck ? "'Newsreader', Georgia, serif" : "'Figtree', sans-serif",
             fontStyle:  todayCheck ? 'italic' : 'normal',
             fontSize:   todayCheck ? 'clamp(1rem, 1.4vw, 1.2rem)' : 'clamp(0.75rem, 1vw, 0.95rem)',
             fontWeight: todayCheck ? 400 : 700, letterSpacing: '-0.01em',

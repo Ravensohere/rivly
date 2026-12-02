@@ -88,7 +88,7 @@ export function TimeGreeting({ hasCheckedIn = true, onOpenCheckIn }: TimeGreetin
             animate={{ opacity: 1, x: 0  }}
             transition={{ delay: 0.18, duration: 0.45, ease: E }}
             style={{
-              fontFamily: "'Fraunces', Georgia, serif",
+              fontFamily: "'Newsreader', Georgia, serif",
               fontStyle:  'italic',
               fontSize:   'clamp(1.2rem, 2.2vw, 1.8rem)',
               fontWeight: 400, letterSpacing: '-0.015em',

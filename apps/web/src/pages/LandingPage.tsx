@@ -61,7 +61,7 @@ const E2 = [0.65, 0, 0.35, 1] as const;
    GLOBAL CSS
 ───────────────────────────────────────────────────── */
 const GLOBAL_CSS = `
-  @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,500&family=Work+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@300;400;500&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&family=Figtree:wght@300;400;500;600;700&family=DM+Mono:wght@300;400;500&display=swap');
   *, *::before, *::after { box-sizing: border-box; margin:0; padding:0; }
 
   html { scroll-behavior: auto; }
@@ -75,8 +75,8 @@ const GLOBAL_CSS = `
   .rv-body ::-webkit-scrollbar-track { background: #F5F3EE; }
   .rv-body ::-webkit-scrollbar-thumb { background: #3D3BBF; border-radius: 99px; }
 
-  .rv-display { font-family: 'Fraunces', Georgia, serif !important; }
-  .rv-sans    { font-family: 'Work Sans', system-ui, sans-serif !important; }
+  .rv-display { font-family: 'Newsreader', Georgia, serif !important; }
+  .rv-sans    { font-family: 'Figtree', system-ui, sans-serif !important; }
   .rv-mono    { font-family: 'DM Mono', monospace !important; }
 
   /* Grain */
@@ -381,13 +381,13 @@ function Navbar({ dark }: { dark?: boolean }) {
 
       {user ? (
         <Link to="/app" data-h="true">
-          <Mag className="h-9 px-6 rounded-full text-xs font-medium text-white" style={{ background: T.indigo, fontFamily: "'Work Sans', sans-serif" }}>Open App</Mag>
+          <Mag className="h-9 px-6 rounded-full text-xs font-medium text-white" style={{ background: T.indigo, fontFamily: "'Figtree', sans-serif" }}>Open App</Mag>
         </Link>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           {/* color (light variant) hsl(230,10%,42%) (was T.muted): same measured fix as the nav links above */}
           <Link to="/login" className="rv-sans text-xs font-medium" style={{ color: dark ? 'rgba(255,255,255,0.7)' : 'hsl(230, 10%, 42%)', textDecoration: 'none', transition: 'color 0.2s' }} onMouseEnter={(e) => e.currentTarget.style.color = dark ? '#fff' : T.ink} onMouseLeave={(e) => e.currentTarget.style.color = dark ? 'rgba(255,255,255,0.7)' : 'hsl(230, 10%, 42%)'}>Log in</Link>
-          <Mag href="https://ravenso.in/#/" className="h-9 px-6 rounded-full text-xs font-semibold border" style={{ color: dark ? '#fff' : T.ink, borderColor: dark ? 'rgba(255,255,255,0.2)' : T.ink, background: dark ? 'rgba(255,255,255,0.06)' : 'transparent', fontFamily: "'Work Sans', sans-serif" }}>
+          <Mag href="https://ravenso.in/#/" className="h-9 px-6 rounded-full text-xs font-semibold border" style={{ color: dark ? '#fff' : T.ink, borderColor: dark ? 'rgba(255,255,255,0.2)' : T.ink, background: dark ? 'rgba(255,255,255,0.06)' : 'transparent', fontFamily: "'Figtree', sans-serif" }}>
             Join Waitlist
           </Mag>
         </div>
@@ -450,7 +450,7 @@ function Hero({ onChapter }: { onChapter: (n: number) => void }) {
         {/* color hsl(235,45%,44%) (was T.indigo): T.indigo on T.indigoSub measured
             3.86:1, fails AA; this measures 6.37:1 — same fix FeaturesSection
             already applied to the identical pairing. */}
-        <span style={{ fontSize: 9, letterSpacing: '.24em', textTransform: 'uppercase', color: 'hsl(235, 45%, 44%)', padding: '6px 16px', borderRadius: 99, border: `1px solid ${T.indigo}44`, background: T.indigoSub, fontFamily:"'Work Sans', sans-serif", fontWeight: 500 }}>
+        <span style={{ fontSize: 9, letterSpacing: '.24em', textTransform: 'uppercase', color: 'hsl(235, 45%, 44%)', padding: '6px 16px', borderRadius: 99, border: `1px solid ${T.indigo}44`, background: T.indigoSub, fontFamily:"'Figtree', sans-serif", fontWeight: 500 }}>
           YOUR AI LIFE COMPANION · RIVLY
         </span>
       </motion.div>
@@ -508,13 +508,13 @@ function Hero({ onChapter }: { onChapter: (n: number) => void }) {
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 12 }}>
             {user ? (
               <Link to="/app">
-                <Mag className="h-13 px-10 rounded-full text-sm font-semibold text-white" style={{ background: T.indigo, height: 52, fontFamily: "'Work Sans', sans-serif" }}>
+                <Mag className="h-13 px-10 rounded-full text-sm font-semibold text-white" style={{ background: T.indigo, height: 52, fontFamily: "'Figtree', sans-serif" }}>
                   Open Dashboard <ArrowUpRight size={15} />
                 </Mag>
               </Link>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-                <Mag href="https://ravenso.in/#/" className="h-13 px-10 rounded-full text-sm font-semibold text-white" style={{ background: T.ink, height: 52, fontFamily: "'Work Sans', sans-serif"}}>
+                <Mag href="https://ravenso.in/#/" className="h-13 px-10 rounded-full text-sm font-semibold text-white" style={{ background: T.ink, height: 52, fontFamily: "'Figtree', sans-serif"}}>
                   Join the Waitlist <ArrowUpRight size={15} />
                 </Mag>
               </div>
@@ -589,7 +589,7 @@ function ProblemSection({ onChapter }: { onChapter: (n: number) => void }) {
     <section id="why" ref={outer} style={{ padding: '14vh clamp(1.5rem,5vw,4rem)', background: T.bg, borderTop: `1px solid ${T.border}` }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <motion.div initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.8, ease: E }}>
-          <div style={{ fontSize: 9, letterSpacing: '.24em', textTransform: 'uppercase', color: T.muted, marginBottom: 40, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}>Chapter 01 · The Problem</div>
+          <div style={{ fontSize: 9, letterSpacing: '.24em', textTransform: 'uppercase', color: T.muted, marginBottom: 40, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}>Chapter 01 · The Problem</div>
         </motion.div>
 
         {/* Large statement */}
@@ -597,7 +597,7 @@ function ProblemSection({ onChapter }: { onChapter: (n: number) => void }) {
           {['You\'re not lazy.', 'You\'re not undisciplined.', 'You\'re running on empty.'].map((line, i) => (
             <div key={i} style={{ overflow: 'hidden', marginBottom: 8 }}>
               <motion.div className="rv-display"
-                /* 1.0 clipped Fraunces's descenders against the reveal mask. */
+                /* 1.0 clipped Newsreader's descenders against the reveal mask. */
                 style={{ fontWeight: i === 2 ? 400 : 300, fontStyle: i === 2 ? 'italic' : 'normal', fontSize: 'clamp(2.4rem,5.5vw,6.5rem)', letterSpacing: '-0.022em', lineHeight: 1.14, color: i === 2 ? T.indigo : i === 1 ? T.muted : T.ink }}
                 initial={{ y: '105%', opacity: 0 }} whileInView={{ y: '0%', opacity: 1 }} viewport={{ once: true }}
                 transition={{ duration: 1.2, ease: E, delay: i * 0.14 }}>
@@ -673,7 +673,7 @@ function ManifestoSection({ onChapter }: { onChapter: (n: number) => void }) {
 
         <div style={{ position: 'relative', zIndex: 1, textAlign: 'center', maxWidth: 900 }}>
           <motion.div style={{ opacity: eyeOp, marginBottom: 36 }}>
-            <span style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: T.indigo, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}>Chapter 02 · Our Manifesto</span>
+            <span style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: T.indigo, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}>Chapter 02 · Our Manifesto</span>
           </motion.div>
 
           <WordReveal
@@ -736,7 +736,7 @@ function ContrastSection({ onChapter }: { onChapter: (n: number) => void }) {
               sRGB relative luminance, not assumed. hsl(230,10%,40%) on the same
               cream is 5.38:1. Size bumped 8.5->9px to match the fix already
               landed on this file's other chapter markers (Problem, Manifesto). */}
-          <div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: 'hsl(230, 10%, 40%)', marginBottom: 32, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}>Chapter 03 · The default world</div>
+          <div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: 'hsl(230, 10%, 40%)', marginBottom: 32, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}>Chapter 03 · The default world</div>
           <AnimatePresence mode="wait">
             <motion.div key={`bad-${active}`}
               initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} exit={{ opacity: 0, y: -18, filter: 'blur(4px)' }}
@@ -759,7 +759,7 @@ function ContrastSection({ onChapter }: { onChapter: (n: number) => void }) {
               via sRGB relative luminance. #FAFAF7 (already used for this panel's
               headline text below) on T.indigo is 4.67:1; any transparency on
               white drops back under 4.5:1, so this stays fully opaque. */}
-          <div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: '#FAFAF7', marginBottom: 32, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}>The Rivly rhythm</div>
+          <div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: '#FAFAF7', marginBottom: 32, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}>The Rivly rhythm</div>
           <AnimatePresence mode="wait">
             <motion.div key={`good-${active}`}
               initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} exit={{ opacity: 0, y: -18, filter: 'blur(4px)' }}
@@ -876,7 +876,7 @@ function CalendarSVG() {
       {/* Header */}
       <rect x="0" y="0" width="480" height="52" fill={T.indigoSub} rx="20" />
       <rect x="0" y="32" width="480" height="20" fill={T.indigoSub} />
-      <text x="240" y="32" textAnchor="middle" fontFamily="Work Sans" fontSize="13" fontWeight="700" fill={T.indigo}>April 2026</text>
+      <text x="240" y="32" textAnchor="middle" fontFamily="Figtree" fontSize="13" fontWeight="700" fill={T.indigo}>April 2026</text>
       {/* Time blocks */}
       {[
         { y: 72, h: 38, label: 'Morning Bridge', color: T.indigoSub, stroke: T.indigoL },
@@ -966,7 +966,7 @@ function MorningBridgeSVG() {
       {/* Intention card */}
       <rect x="100" y="36" width="280" height="72" rx="14" fill="white" opacity="0.88" />
       <text x="120" y="64" fontFamily="DM Mono" fontSize="8" fill={T.muted} letterSpacing="1.5">TODAY'S INTENTION</text>
-      <text x="120" y="88" fontFamily="Fraunces" fontSize="15" fill={T.ink} fontStyle="italic">Stay curious, stay calm.</text>
+      <text x="120" y="88" fontFamily="Newsreader" fontSize="15" fill={T.ink} fontStyle="italic">Stay curious, stay calm.</text>
       <text x="240" y="264" textAnchor="middle" fontFamily="DM Mono" fontSize="7.5" fill={T.muted} letterSpacing="2">MORNING BRIDGE · SET THE TONE</text>
     </svg>
   );
@@ -1057,7 +1057,7 @@ function FeaturesSection({ onChapter }: { onChapter: (n: number) => void }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             {/* 8.5 -> 9: matches the chapter-label size Problem/Manifesto/Contrast
                 already converged on; this was the odd one out. */}
-            <span style={{ fontSize: 9, letterSpacing: '.24em', textTransform: 'uppercase', color: T.indigo, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}>Features · Chapter 04</span>
+            <span style={{ fontSize: 9, letterSpacing: '.24em', textTransform: 'uppercase', color: T.indigo, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}>Features · Chapter 04</span>
           </div>
           <div style={{ display: 'flex', gap: 18 }}>
             {FEATURES.map((f, i) => (
@@ -1084,7 +1084,7 @@ function FeaturesSection({ onChapter }: { onChapter: (n: number) => void }) {
                     fails AA (4.5 floor); hsl(235, 45%, 44%) on the same
                     T.indigoSub measures 6.37:1 — same hue, darkened to pass.
                     fontSize 8.5 -> 9 matches Problem/Manifesto/Contrast. */}
-                <span style={{ fontSize: 9, letterSpacing: '.2em', textTransform: 'uppercase', color: 'hsl(235, 45%, 44%)', padding: '5px 14px', borderRadius: 99, border: `1px solid ${T.indigoL}55`, background: T.indigoSub, display: 'inline-block', marginBottom: 22, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}>
+                <span style={{ fontSize: 9, letterSpacing: '.2em', textTransform: 'uppercase', color: 'hsl(235, 45%, 44%)', padding: '5px 14px', borderRadius: 99, border: `1px solid ${T.indigoL}55`, background: T.indigoSub, display: 'inline-block', marginBottom: 22, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}>
                   {FEATURES[active].tag}
                 </span>
                 <h2 className="rv-display" style={{ fontWeight: 400, fontSize: 'clamp(2.8rem,5vw,5.8rem)', lineHeight: 1.02, letterSpacing: '-0.02em', color: T.ink, marginBottom: 22, marginTop: 0 }}>
@@ -1182,7 +1182,7 @@ function RivaSection({ onChapter }: { onChapter: (n: number) => void }) {
         {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: 72 }}>
           {/* fontSize 9 matches Problem/Manifesto/Contrast/Features' converged small-caps label size (was 8.5) */}
-          <motion.div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: T.indigoXL, marginBottom: 24, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}
+          <motion.div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: T.indigoXL, marginBottom: 24, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}
             initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }}>
             Chapter 05 · Your Rhythm Guide
           </motion.div>
@@ -1271,7 +1271,7 @@ function WhyNotSection() {
         {/* fontSize 9 matches the five sibling sections' label convention (was 8.5);
             color hsl(230,10%,42%) (was T.muted): T.muted on T.bg measured 4.39:1, fails AA;
             this measures 5.42:1 */}
-        <motion.div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: 'hsl(230, 10%, 42%)', marginBottom: 'clamp(2.5rem,6vh,4rem)', fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}
+        <motion.div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: 'hsl(230, 10%, 42%)', marginBottom: 'clamp(2.5rem,6vh,4rem)', fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}
           initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
           Interlude · The difference
         </motion.div>
@@ -1349,7 +1349,7 @@ function PromiseSection({ onChapter }: { onChapter: (n: number) => void }) {
       <div style={{ position: 'sticky', top: 0, height: '100dvh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: T.surface, padding: '0 clamp(1.5rem,5vw,4rem)', overflow: 'hidden' }}>
         
         <div style={{ maxWidth: 900, width: '100%', textAlign: 'center' }}>
-          <motion.div className="mb-6 md:mb-10" style={{ fontSize: 8.5, letterSpacing: '.26em', textTransform: 'uppercase', color: T.indigo, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}
+          <motion.div className="mb-6 md:mb-10" style={{ fontSize: 8.5, letterSpacing: '.26em', textTransform: 'uppercase', color: T.indigo, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}
             initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
             Chapter 06 · Our Promise
           </motion.div>
@@ -1420,7 +1420,7 @@ function CTASection({ onChapter }: { onChapter: (n: number) => void }) {
       <div style={{ position: 'relative', zIndex: 1, padding: '0 clamp(1.5rem,5vw,4rem)' }}>
         {/* fontSize 9 matches the five sibling sections' label convention (was 8.5);
             color hsl(230,10%,42%) (was T.muted): T.muted on T.bg measured 4.38:1, fails AA; this measures 5.42:1 */}
-        <motion.div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: 'hsl(230, 10%, 42%)', marginBottom: 32, fontFamily: "'Work Sans', sans-serif", fontWeight: 500 }}
+        <motion.div style={{ fontSize: 9, letterSpacing: '.26em', textTransform: 'uppercase', color: 'hsl(230, 10%, 42%)', marginBottom: 32, fontFamily: "'Figtree', sans-serif", fontWeight: 500 }}
           initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}>
           Chapter 07 · Your story begins
         </motion.div>
@@ -1455,7 +1455,7 @@ function CTASection({ onChapter }: { onChapter: (n: number) => void }) {
               </Mag>
             </Link>
           ) : (
-            <Mag href="https://ravenso.in/#/" className="h-16 px-14 rounded-full text-sm font-semibold text-white gap-3" style={{ background: T.ink, height: 60, fontSize: '0.9rem', fontFamily: "'Work Sans', sans-serif" }}>
+            <Mag href="https://ravenso.in/#/" className="h-16 px-14 rounded-full text-sm font-semibold text-white gap-3" style={{ background: T.ink, height: 60, fontSize: '0.9rem', fontFamily: "'Figtree', sans-serif" }}>
               Join the Waitlist <ArrowUpRight size={16} />
             </Mag>
           )}

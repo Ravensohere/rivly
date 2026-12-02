@@ -92,7 +92,7 @@ export function NextBlockPanel({ block, onDelay, onOverwhelmed, onReplan }: Next
           <div className="px-4 pb-3">
             <h3
               className="font-semibold text-foreground text-base leading-tight truncate"
-              style={{ fontFamily: "'Fraunces', serif" }}
+              style={{ fontFamily: "'Newsreader', serif" }}
             >
               {block.title}
             </h3>

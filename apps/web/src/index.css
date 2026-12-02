@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,500&family=Work+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@300;400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&family=Figtree:wght@300;400;500;600;700&family=DM+Mono:wght@300;400;500&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -219,7 +219,7 @@
   * { @apply border-border; }
 
   html {
-    font-family: 'Work Sans', system-ui, sans-serif;
+    font-family: 'Figtree', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     /* Fluid base: 16px @ 375px → 20px @ 1920px */
@@ -276,10 +276,10 @@
     --border:                230 18% 17%;
   }
 
-  /* Main headings use Fraunces */
-  h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; }
-  /* Smaller headings use Work Sans */
-  h4, h5, h6 { font-family: 'Work Sans', sans-serif; font-weight: 700; }
+  /* Main headings use Newsreader */
+  h1, h2, h3 { font-family: 'Newsreader', Georgia, serif; }
+  /* Smaller headings use Figtree */
+  h4, h5, h6 { font-family: 'Figtree', sans-serif; font-weight: 700; }
 
   /* Mono elements */
   code, kbd, samp, .font-mono { font-family: 'DM Mono', monospace; }
@@ -371,14 +371,14 @@
     background-clip: text;
   }
 
-  /* ── Serif display text — Fraunces ── */
+  /* ── Serif display text — Newsreader ── */
   .text-display {
-    font-family: 'Fraunces', Georgia, serif;
+    font-family: 'Newsreader', Georgia, serif;
     font-weight: 400;
     letter-spacing: -0.02em;
   }
   .text-display-italic {
-    font-family: 'Fraunces', Georgia, serif;
+    font-family: 'Newsreader', Georgia, serif;
     font-weight: 400;
     font-style: italic;
     letter-spacing: -0.02em;
@@ -429,7 +429,7 @@
 
   /* ── Section header with serif accent ── */
   .section-title {
-    font-family: 'Fraunces', Georgia, serif;
+    font-family: 'Newsreader', Georgia, serif;
     font-size: clamp(1.3rem, 3vw, 2rem);
     font-weight: 500;
     letter-spacing: -0.025em;

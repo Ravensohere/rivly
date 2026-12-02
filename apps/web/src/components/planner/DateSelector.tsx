@@ -154,7 +154,7 @@ export function DateSelector({ selectedDate, onDateChange, onOpenCalendar }: Dat
 
                 {/* Day number */}
                 <span className="relative z-10"
-                  style={{ fontFamily: "'Work Sans', sans-serif", fontSize: numFz, fontWeight: selected ? 600 : 400, lineHeight: 1, transform: 'translateY(clamp(0.3rem, 0.6vh, 0.45rem))' }}>
+                  style={{ fontFamily: "'Figtree', sans-serif", fontSize: numFz, fontWeight: selected ? 600 : 400, lineHeight: 1, transform: 'translateY(clamp(0.3rem, 0.6vh, 0.45rem))' }}>
                   {format(date, 'd')}
                 </span>
 

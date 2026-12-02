@@ -93,7 +93,7 @@ export default function ForgotPasswordPage() {
                 >
                   <span
                     className="text-white"
-                    style={{ fontFamily: "'Fraunces', Georgia, serif", fontStyle: 'italic', fontSize: '1.4rem', fontWeight: 400 }}
+                    style={{ fontFamily: "'Newsreader', Georgia, serif", fontStyle: 'italic', fontSize: '1.4rem', fontWeight: 400 }}
                   >
                     r
                   </span>

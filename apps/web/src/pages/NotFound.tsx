@@ -15,7 +15,7 @@ const NotFound = () => (
     />
     <h2
       className="mb-3 text-3xl"
-      style={{ fontFamily: "'Fraunces', Georgia, serif", fontStyle: "italic" }}
+      style={{ fontFamily: "'Newsreader', Georgia, serif", fontStyle: "italic" }}
     >
       This page wandered off
     </h2>
