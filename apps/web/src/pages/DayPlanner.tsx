@@ -692,7 +692,7 @@ export default function DayPlanner() {
               initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: "'Fraunces', Georgia, serif",
                 fontStyle:  'normal',
                 fontSize:   isToday(selectedDate) ? '1rem' : '0.8rem',
                 fontWeight: 700,
@@ -751,7 +751,7 @@ export default function DayPlanner() {
           style={{ position: 'relative', zIndex: 1, textAlign: 'center', marginTop: '0.1rem' }}
         >
           <span style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
+            fontFamily: "'Fraunces', Georgia, serif",
             fontStyle: 'italic',
             fontSize: 'clamp(0.8rem, 2.2vw, 1.05rem)',
             color: 'hsl(var(--muted-foreground) / 0.55)',

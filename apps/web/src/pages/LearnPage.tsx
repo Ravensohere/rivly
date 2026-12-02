@@ -108,7 +108,7 @@ export default function LearnPage() {
               <GraduationCap className="w-5 h-5 text-primary" />
               <h1
                 style={{
-                  fontFamily: "'Syne', sans-serif",
+                  fontFamily: "'Work Sans', sans-serif",
                   fontSize: '1.15rem',
                   fontWeight: 700,
                   letterSpacing: '-0.01em',
@@ -228,7 +228,7 @@ function TodayCard({
       onClick={onOpenPath}
     >
       <div className="flex items-center justify-between mb-2">
-        <span className="text-sm font-semibold" style={{ fontFamily: "'Syne', sans-serif" }}>
+        <span className="text-sm font-semibold" style={{ fontFamily: "'Work Sans', sans-serif" }}>
           {path.topic}
         </span>
         <span className="text-xs text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] flex items-center gap-1">
@@ -281,7 +281,7 @@ function PathCard({
       <button className="w-full text-left p-4" onClick={onOpen}>
         <div className="flex items-start justify-between gap-2 mb-2">
           <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-semibold truncate" style={{ fontFamily: "'Syne', sans-serif" }}>
+            <h3 className="text-sm font-semibold truncate" style={{ fontFamily: "'Work Sans', sans-serif" }}>
               {path.topic}
             </h3>
             {path.description && (
@@ -351,7 +351,7 @@ function RoadmapView({ path, onClose }: { path: LearningPath; onClose: () => voi
         <div className="flex-1 min-w-0 mr-3">
           <h2
             className="text-base font-bold truncate"
-            style={{ fontFamily: "'Syne', sans-serif" }}
+            style={{ fontFamily: "'Work Sans', sans-serif" }}
           >
             {path.topic}
           </h2>
@@ -643,7 +643,7 @@ function EmptyState({ onAsk }: { onAsk: () => void }) {
       </div>
       <h2
         className="text-lg font-bold mb-2"
-        style={{ fontFamily: "'Syne', sans-serif" }}
+        style={{ fontFamily: "'Work Sans', sans-serif" }}
       >
         Start learning something new
       </h2>

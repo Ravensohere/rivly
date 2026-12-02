@@ -181,7 +181,7 @@ export function TimelineView({
                       <h4
                         className="truncate"
                         style={{
-                          fontFamily: "Roboto, sans-serif",
+                          fontFamily: "'Work Sans', sans-serif",
                           fontSize:   '0.875rem',
                           fontWeight: 500,
                           color:      'hsl(var(--foreground))',
@@ -321,7 +321,7 @@ function EmptyState() {
         animate={{ opacity: 1, y: 0  }}
         transition={{ delay: 0.25, duration: 0.5 }}
         style={{
-          fontFamily:    "'Playfair Display', Georgia, serif",
+          fontFamily:    "'Fraunces', Georgia, serif",
           fontStyle:     'italic',
           fontSize:      '1.4rem',
           fontWeight:    400,
@@ -338,7 +338,7 @@ function EmptyState() {
         animate={{ opacity: 1, y: 0  }}
         transition={{ delay: 0.35, duration: 0.5 }}
         style={{
-          fontFamily:   "Roboto, sans-serif",
+          fontFamily:   "'Work Sans', sans-serif",
           fontSize:     '0.85rem',
           fontWeight:   400,
           color:        'hsl(var(--muted-foreground))',

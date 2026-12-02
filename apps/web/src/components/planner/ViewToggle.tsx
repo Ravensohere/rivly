@@ -69,7 +69,7 @@ export function ViewToggle({ viewMode, onViewModeChange }: ViewToggleProps) {
           <motion.div animate={viewMode === 'flow' ? { rotate: [0, 8, -8, 0] } : {}} transition={{ duration: 0.5, delay: 0.1 }}>
             <Waves style={{ width: iconSz, height: iconSz }} />
           </motion.div>
-          <span style={{ fontFamily: "Roboto, sans-serif", fontSize: labelFz, fontWeight: viewMode === 'flow' ? 600 : 400, letterSpacing: '-0.01em' }}>
+          <span style={{ fontFamily: "'Work Sans', sans-serif", fontSize: labelFz, fontWeight: viewMode === 'flow' ? 600 : 400, letterSpacing: '-0.01em' }}>
             Flow
           </span>
         </motion.button>
@@ -84,7 +84,7 @@ export function ViewToggle({ viewMode, onViewModeChange }: ViewToggleProps) {
           <motion.div animate={viewMode === 'plan' ? { rotate: [0, -8, 8, 0] } : {}} transition={{ duration: 0.5, delay: 0.1 }}>
             <CalendarDays style={{ width: iconSz, height: iconSz }} />
           </motion.div>
-          <span style={{ fontFamily: "Roboto, sans-serif", fontSize: labelFz, fontWeight: viewMode === 'plan' ? 600 : 400, letterSpacing: '-0.01em' }}>
+          <span style={{ fontFamily: "'Work Sans', sans-serif", fontSize: labelFz, fontWeight: viewMode === 'plan' ? 600 : 400, letterSpacing: '-0.01em' }}>
             Plan
           </span>
         </motion.button>
