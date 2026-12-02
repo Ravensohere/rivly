@@ -51,7 +51,7 @@ describe('FloatingNav', () => {
     expect(screen.getByTestId('riva-avatar-stub')).toBeInTheDocument();
   });
 
-  it('hides the center Riva button on /app, since DayPlannerAvatar already covers it there', () => {
+  it('on /app shows the dock without RivaAvatar\'s face, since DayPlannerAvatar covers that there', () => {
     render(
       <MemoryRouter initialEntries={['/app']}>
         <FloatingNav />
@@ -59,7 +59,7 @@ describe('FloatingNav', () => {
     );
     expect(screen.getByText('Home')).toBeInTheDocument();
     expect(screen.queryByTestId('riva-avatar-stub')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/tap to ask, hold to talk/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/tap to ask, hold to talk/i)).toBeInTheDocument();
   });
 
   it('opens the command bar on a quick tap of the Riva pill (under 500ms), does not navigate', () => {
@@ -92,6 +92,18 @@ describe('FloatingNav', () => {
     expect(rivaState.startListening).toHaveBeenCalledTimes(1);
     expect(rivaState.setIsCommandBarOpen).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it('opens the command bar on a quick tap of the /app dock too (gesture unchanged there)', () => {
+    render(
+      <MemoryRouter initialEntries={['/app']}>
+        <FloatingNav />
+      </MemoryRouter>,
+    );
+    const riva = screen.getByLabelText(/tap to ask, hold to talk/i);
+    fireEvent.pointerDown(riva);
+    fireEvent.pointerUp(riva);
+    expect(rivaState.setIsCommandBarOpen).toHaveBeenCalledWith(true);
   });
 
   it('navigates to each flanking item\'s route when tapped', () => {
