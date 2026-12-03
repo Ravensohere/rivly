@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
+import { createSupabaseClient } from '../services/supabase';
+import { createEmptyMemory, extractUserFacts, type UserMemory } from '../services/ai/groq';
 
 /**
  * Phone-to-desktop control relay — Cloudflare-native (D1), no Supabase. Mounted at `/relay` in
@@ -10,7 +12,7 @@ import { Bindings, Variables } from '../types';
  * Supersedes the earlier Supabase-backed version (worker/src/routes/desktop.ts, deleted) — see
  * MERGE_LOG.md for why.
  */
-const relayRoutes = new Hono<{ Bindings: Bindings; Variables: Variables & { deviceId: string } }>();
+const relayRoutes = new Hono<{ Bindings: Bindings; Variables: Variables & { deviceId: string; deviceOwnerUserId: string | null } }>();
 
 async function sha256Hex(input: string): Promise<string> {
   const data = new TextEncoder().encode(input);
@@ -48,9 +50,9 @@ relayRoutes.use('/devices/:deviceId/*', async (c, next) => {
   const secret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
   if (!secret) return c.json({ error: 'missing bearer token' }, 401);
 
-  const row = await c.env.DESKTOP_RELAY_DB.prepare('SELECT secret_hash, revoked_at FROM desktop_devices WHERE id = ?')
+  const row = await c.env.DESKTOP_RELAY_DB.prepare('SELECT secret_hash, revoked_at, user_id FROM desktop_devices WHERE id = ?')
     .bind(deviceId)
-    .first<{ secret_hash: string; revoked_at: string | null }>();
+    .first<{ secret_hash: string; revoked_at: string | null; user_id: string | null }>();
   if (!row) return c.json({ error: 'unknown device' }, 404);
   if (row.revoked_at) return c.json({ error: 'device access revoked' }, 403);
 
@@ -58,6 +60,7 @@ relayRoutes.use('/devices/:deviceId/*', async (c, next) => {
   if (incomingHash !== row.secret_hash) return c.json({ error: 'invalid secret' }, 401);
 
   c.set('deviceId', deviceId);
+  c.set('deviceOwnerUserId', row.user_id);
   await next();
 });
 
@@ -213,6 +216,69 @@ relayRoutes.patch('/devices/:deviceId/commands/:id', async (c) => {
     .bind(id)
     .first();
   return c.json({ command });
+});
+
+// POST /relay/devices/:deviceId/memory  { transcript }  — the authenticated desktop-side
+// half of memory sync (section 5). Authenticates via the same device-secret middleware as
+// every other /devices/:deviceId/* route above - deviceOwnerUserId comes from that
+// middleware's own desktop_devices lookup, never from anything the desktop asserts. A
+// device that was never paired to an account (deviceOwnerUserId null) cannot sync memory -
+// that's what "Connect to Rivly" (routes/pairing.ts) is for.
+//
+// Reuses extractUserFacts/createEmptyMemory (services/ai/groq.ts) exactly as riva-live.ts's
+// saveSpokenFacts already does for the voice path - same deterministic regex extraction,
+// same UserMemory shape, so a fact learned on desktop or by voice merges into the one
+// profiles.riva_memory row the same way either direction.
+//
+// Unlike saveSpokenFacts (a plain read-then-write - a real, pre-existing race, not touched
+// here since it's out of this feature's scope), this uses a bounded compare-and-swap retry:
+// read, compute, write conditioned on riva_memory still matching what was just read. A
+// concurrent writer (the phone speaking a fact at the same moment) makes the conditional
+// update affect 0 rows instead of silently clobbering it - this route re-reads and retries
+// rather than losing either update.
+const MEMORY_SYNC_MAX_ATTEMPTS = 3;
+
+relayRoutes.post('/devices/:deviceId/memory', async (c) => {
+  const ownerUserId = c.get('deviceOwnerUserId');
+  if (!ownerUserId) {
+    return c.json({ error: 'This desktop is not connected to a Rivly account yet. Use "Connect to Rivly" first.' }, 403);
+  }
+
+  const body = await c.req.json<{ transcript?: string }>().catch(() => ({}) as { transcript?: string });
+  const transcript = (body.transcript || '').trim();
+  if (!transcript) return c.json({ saved: false, reason: 'empty transcript' });
+
+  const supabase = createSupabaseClient(c.env);
+
+  for (let attempt = 0; attempt < MEMORY_SYNC_MAX_ATTEMPTS; attempt++) {
+    const { data } = await supabase.from('profiles').select('riva_memory').eq('user_id', ownerUserId).single();
+    const before: UserMemory = data?.riva_memory && typeof data.riva_memory === 'object' ? data.riva_memory : createEmptyMemory();
+    const after = extractUserFacts(before, transcript);
+
+    if (JSON.stringify(after) === JSON.stringify(before)) {
+      return c.json({ saved: false, reason: 'nothing new extracted' });
+    }
+
+    const { data: updated, error } = await supabase
+      .from('profiles')
+      .update({ riva_memory: after })
+      .eq('user_id', ownerUserId)
+      .eq('riva_memory', before as any)
+      .select('user_id');
+
+    if (error) {
+      console.error('[Relay] memory sync update error:', error);
+      return c.json({ saved: false, reason: 'storage error' }, 500);
+    }
+    if (updated && updated.length > 0) {
+      // An update that matches zero rows is not a successful save - only a non-empty
+      // `updated` means the CAS condition held and the row actually changed.
+      return c.json({ saved: true });
+    }
+    // Someone else wrote riva_memory between our read and write - retry with a fresh read.
+  }
+
+  return c.json({ saved: false, reason: 'too many concurrent writers, try again' }, 409);
 });
 
 // ───────────────────────────────────────────────────────────────────────────

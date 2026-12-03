@@ -111,6 +111,9 @@ export function createFakeD1(_schemaSql?: string) {
     if (sql.startsWith('SELECT secret_hash, revoked_at FROM desktop_devices WHERE id = ?')) {
       return devices.filter((d) => d.id === params[0]);
     }
+    if (sql.startsWith('SELECT secret_hash, revoked_at, user_id FROM desktop_devices WHERE id = ?')) {
+      return devices.filter((d) => d.id === params[0]);
+    }
     if (sql.startsWith('SELECT status, expires_at FROM device_pairings WHERE poll_token_hash = ?')) {
       return pairings.filter((p) => p.poll_token_hash === params[0]);
     }
