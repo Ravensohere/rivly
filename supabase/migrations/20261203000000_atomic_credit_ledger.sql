@@ -13,10 +13,37 @@
 -- This replaces "check, then unconditionally deduct" with a single atomic
 -- UPDATE ... WHERE balance >= amount, and adds an idempotency-keyed ledger
 -- so a retried request (lost response, client retry, etc) is recognized
--- instead of charged twice. credit_transactions already existed (added by
--- 20260409_master_doc_tables.sql, cost-monitoring) but nothing ever wrote
--- to it - extending it into the real ledger instead of creating a parallel
--- table.
+-- instead of charged twice.
+--
+-- CORRECTED 2026-12-03 after a live-apply attempt against production found
+-- credit_transactions does not actually exist there (42P01) - the migration
+-- that was supposed to create it (20260409_master_doc_tables.sql) was
+-- apparently never applied to this project, same drift pattern discovered
+-- in worker/migrations' D1 schema this same session. Also discovered at the
+-- same time: profiles.riva_memory is missing in production too, even though
+-- credits_balance/subscription_tier/last_credit_reset (same source ALTER
+-- statement, worker/supabase_migrations.sql) are present - cause unclear,
+-- fixed pragmatically rather than investigated further. Both are created
+-- here, idempotently, instead of assuming prior migration files ran.
+
+CREATE TABLE IF NOT EXISTS credit_transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  transaction_type TEXT,
+  credits_used FLOAT,
+  cost_inr FLOAT,
+  feature_used TEXT,
+  model_used TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_credit_transactions_user ON credit_transactions(user_id);
+
+ALTER TABLE credit_transactions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "user_own_credits" ON credit_transactions;
+CREATE POLICY "user_own_credits" ON credit_transactions FOR ALL USING (auth.uid() = user_id);
+
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS riva_memory JSONB DEFAULT '{}'::jsonb;
 
 ALTER TABLE credit_transactions
   ADD COLUMN IF NOT EXISTS idempotency_key TEXT,
