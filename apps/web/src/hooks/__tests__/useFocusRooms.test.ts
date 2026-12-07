@@ -2,31 +2,20 @@ import { renderHook, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useFocusRooms } from '../useFocusRooms';
 
-// ── Mock Supabase ──────────────────────────────────────────────────────────
-const { mockChannel, mockRPC, mockSelect } = vi.hoisted(() => ({
-  mockChannel: {
-    on: vi.fn().mockReturnThis(),
-    subscribe: vi.fn().mockReturnThis(),
-  },
-  mockRPC: vi.fn().mockResolvedValue({ error: null }),
-  mockSelect: vi.fn().mockResolvedValue({
-    data: [
-      { id: 'room-1', name: 'Deep Work',    emoji: '🧠', description: 'Focus hard.', active_users: 42, timer_end_at: null },
-      { id: 'room-2', name: 'Study Hall',   emoji: '📚', description: 'Study!',      active_users: 15, timer_end_at: null },
-    ],
-    error: null,
-  }),
-}));
+// ── Mock the Worker API ─────────────────────────────────────────────────────
+const mockList = vi.fn();
+const mockJoin = vi.fn();
+const mockLeave = vi.fn();
+const mockHeartbeat = vi.fn();
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
-    from: vi.fn().mockReturnValue({
-      select:  vi.fn().mockReturnValue({ order: vi.fn().mockImplementation(() => mockSelect()) }),
-      update:  vi.fn().mockReturnThis(),
-    }),
-    channel: vi.fn().mockReturnValue(mockChannel),
-    removeChannel: vi.fn(),
-    rpc: mockRPC,
+vi.mock('@/lib/api', () => ({
+  api: {
+    focusRooms: {
+      list: (...args: unknown[]) => mockList(...args),
+      join: (...args: unknown[]) => mockJoin(...args),
+      leave: (...args: unknown[]) => mockLeave(...args),
+      heartbeat: (...args: unknown[]) => mockHeartbeat(...args),
+    },
   },
 }));
 
@@ -34,12 +23,22 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuthContext: () => ({ user: { id: 'user-123', email: 'test@test.com' } }),
 }));
 
-// ─────────────────────────────────────────────────────────────────────────────
+const SEED_ROOMS = [
+  { id: 'room-1', name: 'Deep Work', emoji: '🧠', description: 'Focus hard.', active_users: 42, timer_end_at: null },
+  { id: 'room-2', name: 'Study Hall', emoji: '📚', description: 'Study!', active_users: 15, timer_end_at: null },
+];
 
 describe('useFocusRooms', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRPC.mockResolvedValue({ error: null });
+    mockList.mockResolvedValue({ rooms: SEED_ROOMS });
+    mockJoin.mockResolvedValue({});
+    mockLeave.mockResolvedValue({});
+    mockHeartbeat.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   // ── Data loading ────────────────────────────────────────────────────────
@@ -50,24 +49,20 @@ describe('useFocusRooms', () => {
       expect(result.current.rooms).toHaveLength(0);
     });
 
-    it('loads rooms from Supabase and sets loading=false', async () => {
+    it('loads rooms from the API and sets loading=false', async () => {
       const { result } = renderHook(() => useFocusRooms());
 
       await act(async () => { await Promise.resolve(); });
 
+      expect(mockList).toHaveBeenCalled();
       expect(result.current.loading).toBe(false);
       expect(result.current.rooms).toHaveLength(2);
       expect(result.current.rooms[0].name).toBe('Deep Work');
       expect(result.current.rooms[0].active_users).toBe(42);
     });
 
-    it('shows fallback rooms when Supabase fetch fails', async () => {
-      const { supabase } = await import('@/integrations/supabase/client') as any;
-      supabase.from.mockReturnValueOnce({
-        select: vi.fn().mockReturnValue({
-          order: vi.fn().mockResolvedValue({ data: null, error: new Error('DB offline') }),
-        }),
-      });
+    it('shows fallback rooms when the API fetch fails', async () => {
+      mockList.mockRejectedValueOnce(new Error('API offline'));
 
       const { result } = renderHook(() => useFocusRooms());
       await act(async () => { await Promise.resolve(); });
@@ -78,13 +73,8 @@ describe('useFocusRooms', () => {
       expect(result.current.error).not.toBeNull();
     });
 
-    it('renders empty state when rooms table returns empty array', async () => {
-      const { supabase } = await import('@/integrations/supabase/client') as any;
-      supabase.from.mockReturnValueOnce({
-        select: vi.fn().mockReturnValue({
-          order: vi.fn().mockResolvedValue({ data: [], error: null }),
-        }),
-      });
+    it('renders empty state when the API returns an empty list', async () => {
+      mockList.mockResolvedValueOnce({ rooms: [] });
 
       const { result } = renderHook(() => useFocusRooms());
       await act(async () => { await Promise.resolve(); });
@@ -93,9 +83,34 @@ describe('useFocusRooms', () => {
     });
   });
 
+  // ── Polling ────────────────────────────────────────────────────────────
+  describe('polling', () => {
+    it('re-fetches rooms on the poll interval', async () => {
+      vi.useFakeTimers();
+      renderHook(() => useFocusRooms());
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mockList).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+        await Promise.resolve();
+      });
+
+      expect(mockList).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+        await Promise.resolve();
+      });
+
+      expect(mockList).toHaveBeenCalledTimes(3);
+    });
+  });
+
   // ── Join / Leave ─────────────────────────────────────────────────────────
   describe('joinRoom', () => {
-    it('calls join_focus_room RPC with correct room_id', async () => {
+    it('calls join with the correct room id', async () => {
       const { result } = renderHook(() => useFocusRooms());
       await act(async () => { await Promise.resolve(); });
 
@@ -103,7 +118,7 @@ describe('useFocusRooms', () => {
         await result.current.joinRoom('room-1');
       });
 
-      expect(mockRPC).toHaveBeenCalledWith('join_focus_room', { room_id: 'room-1' });
+      expect(mockJoin).toHaveBeenCalledWith('room-1');
       expect(result.current.activeRoomId).toBe('room-1');
     });
 
@@ -125,13 +140,12 @@ describe('useFocusRooms', () => {
       await act(async () => { await result.current.joinRoom('room-1'); });
       await act(async () => { await result.current.joinRoom('room-2'); });
 
-      // leave_focus_room called for room-1, then join for room-2
-      expect(mockRPC).toHaveBeenCalledWith('leave_focus_room', { room_id: 'room-1' });
-      expect(mockRPC).toHaveBeenCalledWith('join_focus_room', { room_id: 'room-2' });
+      expect(mockLeave).toHaveBeenCalledWith('room-1');
+      expect(mockJoin).toHaveBeenCalledWith('room-2');
     });
 
-    it('optimistically updates active_users when RPC fails', async () => {
-      mockRPC.mockRejectedValueOnce(new Error('network error'));
+    it('optimistically updates active_users when join fails', async () => {
+      mockJoin.mockRejectedValueOnce(new Error('network error'));
 
       const { result } = renderHook(() => useFocusRooms());
       await act(async () => { await Promise.resolve(); });
@@ -148,30 +162,22 @@ describe('useFocusRooms', () => {
   });
 
   describe('leaveRoom', () => {
-    it('calls leave_focus_room RPC and clears activeRoomId', async () => {
+    it('calls leave and clears activeRoomId', async () => {
       const { result } = renderHook(() => useFocusRooms());
       await act(async () => { await Promise.resolve(); });
 
       await act(async () => { await result.current.joinRoom('room-1'); });
       await act(async () => { await result.current.leaveRoom('room-1'); });
 
-      expect(mockRPC).toHaveBeenCalledWith('leave_focus_room', { room_id: 'room-1' });
+      expect(mockLeave).toHaveBeenCalledWith('room-1');
       expect(result.current.activeRoomId).toBeNull();
     });
 
     it('never lets active_users go below 0 on optimistic update', async () => {
-      mockRPC.mockRejectedValueOnce(new Error('Leave RPC failed'));
-
-      // Seed a room with 0 users
-      const { supabase } = await import('@/integrations/supabase/client') as any;
-      supabase.from.mockReturnValueOnce({
-        select: vi.fn().mockReturnValue({
-          order: vi.fn().mockResolvedValue({
-            data: [{ id: 'room-zero', name: 'Empty Room', emoji: '🪑', description: null, active_users: 0, timer_end_at: null }],
-            error: null,
-          }),
-        }),
+      mockList.mockResolvedValueOnce({
+        rooms: [{ id: 'room-zero', name: 'Empty Room', emoji: '🪑', description: null, active_users: 0, timer_end_at: null }],
       });
+      mockLeave.mockRejectedValueOnce(new Error('Leave failed'));
 
       const { result } = renderHook(() => useFocusRooms());
       await act(async () => { await Promise.resolve(); });
@@ -180,52 +186,6 @@ describe('useFocusRooms', () => {
 
       const room = result.current.rooms.find((r) => r.id === 'room-zero');
       expect(room?.active_users).toBeGreaterThanOrEqual(0);
-    });
-  });
-
-  // ── Realtime subscription ─────────────────────────────────────────────────
-  describe('realtime', () => {
-    it('subscribes to focus_rooms_live channel on mount', async () => {
-      const { supabase } = await import('@/integrations/supabase/client') as any;
-      renderHook(() => useFocusRooms());
-      await act(async () => { await Promise.resolve(); });
-
-      expect(supabase.channel).toHaveBeenCalledWith('focus_rooms_live');
-      expect(mockChannel.on).toHaveBeenCalledWith(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'focus_rooms' },
-        expect.any(Function)
-      );
-      expect(mockChannel.subscribe).toHaveBeenCalled();
-    });
-
-    it('updates active_users when realtime UPDATE fires', async () => {
-      let realtimeCallback: ((payload: any) => void) | null = null;
-      mockChannel.on.mockImplementationOnce((_event: any, _filter: any, cb: (payload: any) => void) => {
-        realtimeCallback = cb;
-        return mockChannel;
-      });
-
-      const { result } = renderHook(() => useFocusRooms());
-      await act(async () => { await Promise.resolve(); });
-
-      expect(result.current.rooms[0].active_users).toBe(42);
-
-      // Simulate realtime update from Supabase
-      act(() => {
-        realtimeCallback?.({ new: { id: 'room-1', active_users: 99 } });
-      });
-
-      expect(result.current.rooms.find((r) => r.id === 'room-1')?.active_users).toBe(99);
-    });
-
-    it('removes channel on unmount', async () => {
-      const { supabase } = await import('@/integrations/supabase/client') as any;
-      const { unmount } = renderHook(() => useFocusRooms());
-      await act(async () => { await Promise.resolve(); });
-
-      unmount();
-      expect(supabase.removeChannel).toHaveBeenCalled();
     });
   });
 });

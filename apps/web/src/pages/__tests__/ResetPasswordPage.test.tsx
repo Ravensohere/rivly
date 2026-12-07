@@ -4,34 +4,27 @@
  * Card: reset-password (redesign pipeline, Task 4).
  *
  * Companion page to `forgot-password` — the OTP/recovery link lands here.
- * Route `/reset-password`, public/unguarded (the recovery token itself is
- * the credential; `AnimatedRoutes.tsx:64` confirms no auth guard wraps it).
+ * Route `/reset-password`, public/unguarded.
  *
  * Product-fit review centered on two things:
- *  1. Link-validity detection. The real page doesn't trust the URL alone —
- *     supabase-js exchanges the recovery token for a session asynchronously
- *     (`detectSessionInUrl`), so the component races `getSession()` /
- *     `onAuthStateChange` against a 5s timeout and only then commits to
- *     "valid" or "invalid". These tests drive that via a mocked `supabase`
- *     client and fake timers rather than a real expired token (which the
- *     merge gate's no-secrets/no-live-backend constraint makes unobtainable
- *     in this environment) — this is the documented, escalation-worthy edge
- *     named in the card brief, but the underlying state machine (checking →
- *     valid/invalid, each rendering the right UI) is fully exercisable this
- *     way, so no escalation was needed.
- *  2. Password validation parity with the real `updateUser({ password })`
- *     call and the UI's own claims (min length, confirm-match, submit guard).
+ *  1. Link-validity detection. The real page checks `authClient.getSession()`
+ *     once on mount (Better Auth, not Supabase) and races it against a 5s
+ *     timeout, committing to "valid" only if a session shows up in time,
+ *     otherwise "invalid". There is no subscription/event stream in the real
+ *     implementation (unlike the old Supabase `onAuthStateChange` flow) — the
+ *     state machine is checking → valid/invalid, each rendering the right UI.
+ *  2. Password validation parity with the real `updatePassword` call (from
+ *     `useAuthContext`) and the UI's own claims (min length, confirm-match,
+ *     submit guard).
  *
  * Two blocks, same discipline as the other redesign-pipeline test files:
  *  - "baseline contract" — the checking/valid/invalid states, password
  *    validation (too-short, mismatch, submit guard), submit success
- *    (navigates to /app) and submit error (stays put). These pass against
- *    the pre-redesign code; they guard the regression this pipeline exists
- *    to prevent.
- *  - "redesign" — the measured AA contrast failure shared by all three
+ *    (navigates to /app) and submit error (stays put).
+ *  - "redesign" — the measured AA contrast fix for the shared
  *    `text-muted-foreground` sites on this page's `gradient-calm` background
  *    (same shared token/defect fixed on the companion `forgot-password`
- *    page). RED before the fix, GREEN after.
+ *    page).
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -51,18 +44,10 @@ vi.mock('react-router-dom', async () => {
   return { ...actual, useNavigate: () => mockNavigate };
 });
 
-let authStateCallback: ((event: string, session: unknown) => void) | null = null;
 const mockGetSession = vi.fn();
-const mockUnsubscribe = vi.fn();
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
-    auth: {
-      getSession: (...args: unknown[]) => mockGetSession(...args),
-      onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
-        authStateCallback = cb;
-        return { data: { subscription: { unsubscribe: mockUnsubscribe } } };
-      },
-    },
+vi.mock('@/lib/authClient', () => ({
+  authClient: {
+    getSession: (...args: unknown[]) => mockGetSession(...args),
   },
 }));
 
@@ -82,8 +67,6 @@ beforeEach(() => {
   mockUpdatePassword.mockReset();
   mockNavigate.mockReset();
   mockGetSession.mockReset();
-  mockUnsubscribe.mockReset();
-  authStateCallback = null;
   // Default: no session yet (mirrors the token-exchange-in-flight state).
   mockGetSession.mockResolvedValue({ data: { session: null } });
 });
@@ -93,10 +76,8 @@ afterEach(() => {
 });
 
 async function renderAndMarkValid() {
+  mockGetSession.mockResolvedValue({ data: { session: { user: { id: '1' } } } });
   renderPage();
-  await act(async () => {
-    authStateCallback?.('PASSWORD_RECOVERY', { user: { id: '1' } });
-  });
   await waitFor(() => {
     expect(screen.getByText('Choose a new password')).toBeInTheDocument();
   });
@@ -112,20 +93,10 @@ describe('ResetPasswordPage — baseline contract', () => {
   });
 
   it('shows the set-new-password form once a session is detected via getSession', async () => {
-    mockGetSession.mockResolvedValue({ data: { session: { user: { id: '1' } } } });
-    renderPage();
-
-    await waitFor(() => {
-      expect(screen.getByText('Choose a new password')).toBeInTheDocument();
-    });
-    expect(screen.getByPlaceholderText('New password')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Confirm new password')).toBeInTheDocument();
-  });
-
-  it('shows the set-new-password form once PASSWORD_RECOVERY fires via onAuthStateChange', async () => {
     await renderAndMarkValid();
 
-    expect(screen.getByRole('button', { name: 'Set new password' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('New password')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Confirm new password')).toBeInTheDocument();
   });
 
   it('shows the expired-link state once the token-exchange timeout elapses with no session', async () => {
