@@ -11,10 +11,10 @@ compatibility_flags = ["nodejs_compat"]
 # BETTER_AUTH_SECRET, AUTH_GOOGLE_CLIENT_SECRET set in dashboard as secrets (auth migration).
 # AUTH_GOOGLE_CLIENT_ID is plain below — OAuth client IDs are not secret, they travel in the
 # browser by design. Distinct from GOOGLE_CLIENT_ID/SECRET above, the Calendar OAuth client.
-# Value is the REAL client Supabase Auth already uses for "Sign in with Google" today
-# (read directly from Supabase's auth config this session) — reused, not invented, so the
-# existing Google Cloud OAuth consent/app review status carries over unchanged.
-AUTH_GOOGLE_CLIENT_ID = "901953594606-vidhtrimitv1ugs36d1k7npuvq12p96p.apps.googleusercontent.com"
+# Replaced 2026-12-07: the original (Supabase-era) client secret was unrecoverable from both
+# Google's and Supabase's sides (write-only). New Google Cloud project "rivly" (rivly-517009)
+# and OAuth client created instead; this is that client's ID (web application type).
+AUTH_GOOGLE_CLIENT_ID = "409104107863-du6dpbuqvom0r5dj6075bdkliguu9sgu.apps.googleusercontent.com"
 
 # Phone-to-desktop relay (Cloudflare-native, no Supabase — see MERGE_LOG.md). Real production D1
 # database, created 2026-11-02 under ravenso.here@gmail.com's account (region APAC). Local `wrangler
