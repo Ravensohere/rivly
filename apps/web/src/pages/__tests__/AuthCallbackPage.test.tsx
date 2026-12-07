@@ -5,21 +5,26 @@
  *
  * This page is a transient OAuth-callback screen (route `/auth/callback`) —
  * a brief loading state that resolves to success (redirect to `/app`) or
- * error (stay + "Return to Rivly"). Product-fit review found the real risk
- * here is error/edge-case handling, not visual surface area, so these tests
- * weight that: the `?error=` callback param, a session that never lands
- * after both the initial check and the one retry, a `getSession()` failure,
- * and an unexpected throw — alongside the happy path and the retry-recovers
- * path.
+ * error (stay + "Return to Rivly"). The real implementation (Cloudflare/
+ * Better Auth era) calls `authClient.getSession()` from `@/lib/authClient`
+ * (not Supabase), and also captures a `?session_token=` the worker forwards
+ * on the OAuth callback into `localStorage['bearer_token']` before checking
+ * the session — the frontend and worker are cross-origin, so the worker's
+ * own cookie session can't be read here directly.
+ *
+ * Product-fit review found the real risk here is error/edge-case handling,
+ * not visual surface area, so these tests weight that: the `?error=`
+ * callback param, a session that never lands after both the initial check
+ * and the one retry, a `getSession()` failure, and an unexpected throw —
+ * alongside the happy path, the retry-recovers path, and the forwarded-token
+ * capture.
  *
  * Two blocks, same discipline as the other redesign-pipeline test files:
  *  - "baseline contract" — status transitions, redirect targets, and the
- *    "Return to Rivly" escape hatch. These pass against the pre-redesign
- *    code; they guard the regression this pipeline exists to prevent.
+ *    "Return to Rivly" escape hatch.
  *  - "redesign" — the measured AA contrast failure shared by all three
  *    `text-muted-foreground` sites on this page's plain `bg-background`
- *    (no gradient, unlike the alarm-ringing card). RED before the fix,
- *    GREEN after.
+ *    (no gradient, unlike the alarm-ringing card).
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -36,11 +41,9 @@ vi.mock('react-router-dom', async () => {
 });
 
 const mockGetSession = vi.fn();
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
-    auth: {
-      getSession: (...args: unknown[]) => mockGetSession(...args),
-    },
+vi.mock('@/lib/authClient', () => ({
+  authClient: {
+    getSession: (...args: unknown[]) => mockGetSession(...args),
   },
 }));
 
@@ -54,13 +57,14 @@ function renderAt(path: string) {
   );
 }
 
-const fakeSession = { user: { id: 'user-1' } };
+const fakeSession = { userId: 'user-1' };
 const originalLocation = window.location;
 
 beforeEach(() => {
   vi.useFakeTimers();
   mockNavigate.mockClear();
   mockGetSession.mockReset();
+  localStorage.clear();
   // @ts-expect-error -- jsdom location is reassignable for this narrow test need
   delete window.location;
   // @ts-expect-error -- minimal stand-in; only `.href` is read/written by this page
@@ -70,6 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   window.location = originalLocation;
+  localStorage.clear();
 });
 
 describe('AuthCallbackPage — baseline contract', () => {
@@ -96,6 +101,16 @@ describe('AuthCallbackPage — baseline contract', () => {
 
     await waitFor(() => {
       expect(screen.getByText('server_error')).toBeInTheDocument();
+    });
+  });
+
+  it('captures a forwarded ?session_token= into localStorage before checking the session', async () => {
+    mockGetSession.mockResolvedValue({ data: { session: fakeSession }, error: null });
+    renderAt('/auth/callback?session_token=forwarded-abc');
+
+    await vi.advanceTimersByTimeAsync(500);
+    await waitFor(() => {
+      expect(localStorage.getItem('bearer_token')).toBe('forwarded-abc');
     });
   });
 
