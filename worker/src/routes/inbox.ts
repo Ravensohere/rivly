@@ -110,22 +110,46 @@ export function buildScanDeps(env: Bindings, userId: string): ScanDeps {
 
 inboxRoutes.get('/status', async (c) => {
   const userId = c.get('userId');
-  const conn = await c.env.APP_DB.prepare('SELECT scope FROM google_calendar_connections WHERE user_id = ?')
-    .bind(userId)
-    .first<{ scope: string | null }>();
-  const state = await c.env.APP_DB.prepare('SELECT enabled, categories, last_scanned_at FROM inbox_scan_state WHERE user_id = ?')
-    .bind(userId)
-    .first<ScanStateRow>();
+  try {
+    const conn = await c.env.APP_DB.prepare('SELECT scope FROM google_calendar_connections WHERE user_id = ?')
+      .bind(userId)
+      .first<{ scope: string | null }>();
+    const state = await c.env.APP_DB.prepare('SELECT enabled, categories, last_scanned_at FROM inbox_scan_state WHERE user_id = ?')
+      .bind(userId)
+      .first<ScanStateRow>();
 
-  return c.json({
-    connected: !!conn,
-    gmailConnected: !!conn && hasGmailScope(conn.scope),
-    needsReconnect: false,
-    enabled: !!state?.enabled,
-    categories: state?.categories ? sanitizeCategories(JSON.parse(state.categories)) : DEFAULT_INBOX_CATEGORIES,
-    availableCategories: INBOX_CATEGORIES,
-    lastScannedAt: state?.last_scanned_at ?? null,
-  });
+    // state.categories is a raw DB string (previously JSON.stringify'd, but legacy/corrupt
+    // rows can hold non-JSON text) - a bad JSON.parse here must not take down the whole route.
+    let parsedCategories: unknown = null;
+    if (state?.categories) {
+      try {
+        parsedCategories = JSON.parse(state.categories);
+      } catch {
+        parsedCategories = null;
+      }
+    }
+
+    return c.json({
+      connected: !!conn,
+      gmailConnected: !!conn && hasGmailScope(conn.scope),
+      needsReconnect: false,
+      enabled: !!state?.enabled,
+      categories: parsedCategories !== null ? sanitizeCategories(parsedCategories) : DEFAULT_INBOX_CATEGORIES,
+      availableCategories: INBOX_CATEGORIES,
+      lastScannedAt: state?.last_scanned_at ?? null,
+    });
+  } catch (e: any) {
+    console.error('[inbox] status fetch failed:', e);
+    return c.json({
+      connected: false,
+      gmailConnected: false,
+      needsReconnect: false,
+      enabled: false,
+      categories: DEFAULT_INBOX_CATEGORIES,
+      availableCategories: INBOX_CATEGORIES,
+      lastScannedAt: null,
+    });
+  }
 });
 
 inboxRoutes.post('/settings', async (c) => {

@@ -11,12 +11,39 @@ function appWithUser(userId = 'u1') {
 }
 
 describe('inbox routes', () => {
-  it('GET /status returns shape', async () => {
-    // Stub the supabase service so getConnection/scan-state resolve.
+  it('GET /status does not 500 when APP_DB is unreachable', async () => {
     const app = appWithUser();
     const res = await app.request('/inbox/status', {}, { GROQ_API_KEY: 'x' } as any);
-    // Without DB this may 200 with defaults or 500; assert it routes (not 404).
-    expect(res.status).not.toBe(404);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { categories: unknown[]; availableCategories: unknown[] };
+    expect(Array.isArray(body.categories)).toBe(true);
+    expect(Array.isArray(body.availableCategories)).toBe(true);
+  });
+
+  it('GET /status survives a malformed categories value stored in inbox_scan_state', async () => {
+    // Real root cause of the live 500: inbox_scan_state.categories held a non-JSON string,
+    // so `JSON.parse(state.categories)` threw uncaught inside the handler.
+    const fakeDb = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => {
+            if (sql.includes('google_calendar_connections')) {
+              return { scope: 'https://www.googleapis.com/auth/gmail.readonly' };
+            }
+            if (sql.includes('inbox_scan_state')) {
+              return { enabled: 1, categories: 'not-valid-json{{', last_scanned_at: '2026-01-01' };
+            }
+            return null;
+          },
+        }),
+      }),
+    };
+    const app = appWithUser();
+    const res = await app.request('/inbox/status', {}, { GROQ_API_KEY: 'x', APP_DB: fakeDb } as any);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { categories: unknown[] };
+    expect(Array.isArray(body.categories)).toBe(true);
+    expect(body.categories.length).toBeGreaterThan(0);
   });
 
   it('GET /sent soft-fails with a real JSON body when the DB is unreachable, not a 500', async () => {
