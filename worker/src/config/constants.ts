@@ -58,6 +58,10 @@ export const ALLOWED_ORIGINS = [
   'https://www.vivly.app',
   // Phone-browser build of the /desktop remote console (Cloudflare Pages).
   'https://rivly-desktop.pages.dev',
+  // Stable branch-alias preview domain (changes per-branch, not per-deploy) —
+  // needed so Google sign-in's CORS check passes while testing on preview
+  // before this branch is pushed to the production Pages domain above.
+  'https://riva-avatar-unification.rivly-desktop.pages.dev',
   // Capacitor shells (Android/iOS) present these as their page origin.
   'https://localhost',
   'capacitor://localhost',
@@ -80,6 +84,7 @@ export function buildCorsConfig(frontendUrl?: string) {
 
   return {
     origin: (origin: string) => (allowed.has(origin) ? origin : null),
+    credentials: true,
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowHeaders: ['Content-Type', 'Authorization'],
     // Better Auth's bearer plugin returns the session token in this response

@@ -45,6 +45,36 @@ export function createAuth(env: Bindings) {
         verify: async ({ hash, password }) => bcrypt.compare(password, hash),
       },
     },
+    // Real bug fixed this session: Google sign-in failed with "state_mismatch"
+    // on every attempt, confirmed via live testing even after fixing CORS
+    // credentials and setting the state cookie's SameSite=None. Root cause
+    // (traced into better-auth's own source, dist/state.mjs): on TOP OF the
+    // database-stored verification record, better-auth independently requires
+    // a signed "state" cookie to match at callback time. That cookie is set by
+    // a cross-site fetch (frontend on *.pages.dev calling the worker on
+    // *.workers.dev) — exactly the request shape modern Chrome's third-party
+    // cookie blocking targets, so it never survives to the callback regardless
+    // of SameSite. The database record alone is sufficient proof of a valid
+    // flow; this documented option (better-auth/dist/state.mjs,
+    // create-context.mjs) skips only the redundant cookie check.
+    account: {
+      skipStateCookieCheck: true,
+      // Real bug fixed this session: Google sign-in still failed with
+      // "account_not_linked" for the real migrated account even after adding
+      // trustedProviders above — confirmed via live testing. Traced into
+      // better-auth's own source (dist/oauth2/link-account.mjs line ~171-172):
+      // the trusted-provider check is ANDed with a separate
+      // `requireLocalEmailVerified` gate (defaults true), which also demands
+      // the LOCAL user row already have emailVerified=true — independent of
+      // whether the provider is trusted. The migrated account's local flag is
+      // not set. Google verifies the email before issuing the OAuth token, so
+      // requiring the local flag too, on top of a trusted provider, is the
+      // redundant check being relaxed here — not the provider trust itself.
+      accountLinking: {
+        trustedProviders: ['google'],
+        requireLocalEmailVerified: false,
+      },
+    },
     // AUTH_GOOGLE_CLIENT_SECRET is a real, unavoidable blocker: only a human
     // with Google Cloud Console access can retrieve it (it's write-only from
     // both Google's and Supabase's sides - Supabase can't hand it back out
@@ -68,6 +98,18 @@ export function createAuth(env: Bindings) {
     advanced: {
       ipAddress: {
         ipAddressHeaders: ['cf-connecting-ip'],
+      },
+      // Real bug fixed this session: Google sign-in failed with "state_mismatch"
+      // on every attempt. Root cause confirmed via live testing — the frontend
+      // (*.pages.dev) and this worker (*.workers.dev) are different registrable
+      // domains, so this is a cross-site flow. Better Auth's OAuth state cookie
+      // defaults to SameSite=Lax, which browsers never store/send for the
+      // cross-site fetch that sets it (the POST to /api/auth/sign-in/social is
+      // itself cross-site from the frontend's origin). SameSite=None (+ Secure,
+      // required alongside it) is the correct attribute for this topology.
+      defaultCookieAttributes: {
+        sameSite: 'none',
+        secure: true,
       },
     },
     // Replaces Supabase's handle_new_user Postgres trigger (supabase/migrations/

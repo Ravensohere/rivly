@@ -42,6 +42,16 @@ export function useEvents() {
   const { toast } = useToast();
 
   // Fetch all events for the user
+  //
+  // Real bug fixed this session: live `wrangler tail` showed GET
+  // /api/data/events firing continuously (~once/sec) on an otherwise idle
+  // page, saturating the browser's connection pool for this origin and
+  // making every other request (including unrelated ones) queue behind it.
+  // Root cause: this depended on the whole `user` object from useAuth(),
+  // which wraps better-auth's `authClient.useSession()` — its background
+  // session refetch produces a new `user` object reference on an unchanged
+  // session, giving `fetchEvents` a new identity each time and re-firing the
+  // effect below. Depending on the stable `user?.id` instead breaks the loop.
   const fetchEvents = useCallback(async () => {
     if (!user) {
       setEvents([]);
@@ -62,7 +72,7 @@ export function useEvents() {
       });
     }
     setLoading(false);
-  }, [user, toast]);
+  }, [user?.id, toast]);
 
   // Initial fetch
   useEffect(() => {
