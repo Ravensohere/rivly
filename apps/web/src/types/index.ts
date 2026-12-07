@@ -43,6 +43,8 @@ export interface Task {
   reminder?: string;
   status: TaskStatus;
   tag: TaskTag;
+  /** Urgency axis, distinct from `tag` (category). 1 = highest urgency. */
+  priority?: 1 | 2 | 3;
   createdAt?: string;
   /** ISO timestamp when task was completed */
   completedAt?: string;

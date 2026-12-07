@@ -330,7 +330,7 @@ function EmptyState() {
           marginBottom:  '0.4rem',
         }}
       >
-        Your day awaits
+        Nothing on your plate yet
       </motion.h3>
 
       <motion.p
@@ -346,7 +346,7 @@ function EmptyState() {
           lineHeight:   1.7,
         }}
       >
-        Gently create your first time block to begin shaping your rhythm.
+        Add a task to get started — tap the + button below whenever you're ready.
       </motion.p>
 
       {/* Scroll hint */}

@@ -27,9 +27,11 @@ function getDayMode(mood: number, energy: number, sleep: number): DayMode {
 }
 
 function getModeColor(mode: DayMode): string {
-  if (mode === 'survival') return 'text-rose-400';
-  if (mode === 'light') return 'text-amber-400';
-  return 'text-emerald-400';
+  // Token-backed (not raw Tailwind palette classes) so this participates in the same
+  // light/dark contrast tuning as every other status color in the app.
+  if (mode === 'survival') return 'text-[hsl(var(--destructive))]';
+  if (mode === 'light') return 'text-[hsl(var(--warning))]';
+  return 'text-[hsl(var(--success))]';
 }
 
 function getModeLabel(mode: DayMode): string {
@@ -327,12 +329,8 @@ export function DailyCheckInModal({ open, onClose, onComplete }: DailyCheckInMod
                     <motion.div
                       key={card.type}
                       initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.1 }}
-                      className={`p-4 rounded-2xl border transition-all ${
-                        card.type === 'needle'
-                          ? 'bg-primary/10 border-primary/30'
-                          : card.type === 'maintenance'
-                          ? 'bg-secondary/60 border-border/40'
-                          : 'bg-muted/40 border-border/30'
+                      className={`p-4 transition-all ${
+                        card.type === 'needle' ? 'card-elevated border-primary/30' : 'card-soft'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">

@@ -18,6 +18,14 @@ const tagColors: Record<string, string> = {
   other: 'bg-muted',
 };
 
+// Urgency axis — deliberately on the semantic severity scale, not the --block-* category
+// scale `tagColors` uses above, per the day-planner direction note.
+const priorityColors: Record<1 | 2 | 3, string> = {
+  1: 'hsl(var(--destructive))',
+  2: 'hsl(var(--warning))',
+  3: 'hsl(var(--muted-foreground))',
+};
+
 export function TaskItem({ task, onToggle, onTap, compact = false }: TaskItemProps) {
   const isDone = task.status === 'done';
   const [showCompletionGlow, setShowCompletionGlow] = useState(false);
@@ -136,12 +144,21 @@ export function TaskItem({ task, onToggle, onTap, compact = false }: TaskItemPro
         </motion.span>
       </div>
 
-      {/* Tag indicator with subtle pulse on complete */}
-      <motion.div 
-        className={`w-2 h-2 rounded-full ${tagColors[task.tag] || tagColors.other}`}
-        animate={justCompleted ? { scale: [1, 1.5, 1], opacity: [1, 0.6, 1] } : {}}
-        transition={{ duration: 0.4 }}
-      />
+      {/* Priority + tag indicators — two distinct axes, never merged into one dot */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {task.priority && (
+          <div
+            className="w-1.5 h-1.5 rounded-full"
+            style={{ backgroundColor: priorityColors[task.priority] }}
+            title={`Priority ${task.priority}`}
+          />
+        )}
+        <motion.div
+          className={`w-2 h-2 rounded-full ${tagColors[task.tag] || tagColors.other}`}
+          animate={justCompleted ? { scale: [1, 1.5, 1], opacity: [1, 0.6, 1] } : {}}
+          transition={{ duration: 0.4 }}
+        />
+      </div>
     </motion.div>
   );
 }
