@@ -156,7 +156,7 @@ Supabase-era tests) are already fixed on this branch (commits `22987c5`, `a15bad
 | `/landscape` | thin-but-real | Seeds/trees genuinely derive from real focus-session data and never decay. One accuracy gap vs. the landing page's "patient as nature itself" copy: ambient mood genuinely regresses after an 8+ day gap (stateless trailing-7-day window, no ratchet) — already escalated via in-source `FIXME`, shared-hook-logic fix out of a contrast-only card's scope. |
 | `/settings` | thin-but-real | 7 controls (Default Sound, Default Timer, Auto-fade, Voice Persona, Daily Reminder, Wind Down, Gentle Wake) write real local preferences but have zero consumers anywhere in the app (confirmed repo-wide, each already flagged with an in-source `FIXME` pointing at `docs/superpowers/cards/settings.md`) — not dead per se (the control responds and persists), but inert until the matching playback/notification/TTS features exist. Not visibly labeled as "not yet active" in the UI itself. |
 | `/profile` | complete | Every stat traces to a real hook/ledger source; no fabricated data. |
-| `/study` | thin-but-real | The social/realtime claim ("Study Together") is real — a genuine Supabase `focus_rooms` table, RPCs, and a live Realtime subscription, not a facade. One mislabeled-content issue: all 3 "ambient sound" tracks (Lo-fi Beats/Rain & Thunder/Brown Noise) point to generic SoundHelix demo songs that don't match their labels — audio plays, content is wrong. Already flagged in-source via `FIXME`. |
+| `/study` (`StudyTogetherPage.tsx`) | thin-but-real | The social claim ("Study Together") is real, not a facade, but it is D1-backed, not Supabase: `focus_rooms` lives in D1 (seeded in `worker/migrations_app/0003_revived_features.sql:58`), reached via worker routes (`worker/src/routes/focusRooms.ts`) through `api.focusRooms.{list,join,leave,heartbeat}`. There is no realtime subscription — `apps/web/src/hooks/useFocusRooms.ts` (`useFocusRooms` hook) polls every 15s with a 60s heartbeat; its own header comment explains that D1/Workers has no equivalent to Supabase's `postgres_changes` realtime, which never actually worked on production anyway. One mislabeled-content issue: all 3 "ambient sound" tracks (Lo-fi Beats/Rain & Thunder/Brown Noise) point to generic SoundHelix demo songs that don't match their labels — audio plays, content is wrong. Already flagged in-source via `FIXME`. |
 | `/learn` | complete | The "curated roadmap" claim traces to a real AI-planning action (`create_learning_path`) and a real video-search call, not a fabricated feature. |
 | `/desktop` | complete | Real relay/local-mode polling (`usePolled`, `cloudRelay`, `localDesktop`), real command history, real approvals/terminals panels. Deliberately public, with an in-code comment explaining why. |
 | `/desktop/notch` | complete | Renders the real `RivaAvatar` and voice capture; when not running inside the desktop shell it shows a visible message ("Voice capture: desktop app only.") instead of silently pretending to work. |
@@ -169,3 +169,12 @@ for routes "found genuinely broken," and none were). The Settings dead-consumer 
 closest thing to a UX gap (a control that works but does nothing downstream) — worth a visible
 "coming soon" label or removing the control until its feature ships, but that's a design/product
 call for the visual-refresh pass (Task set after this one), not a bug.
+
+**Verification debt (combined, for the merge reader):** this branch is green by test, not by
+observation. Three separate deferrals sum to one gap: Task 1's live-preview check that
+`/api/data/events` fires at most once on `/settings` never ran; Task 2's live 200 from
+`/api/inbox/status` never ran (externally blocked by an account-wide Cloudflare 429 reproduced
+against `/api/health`); and this task's reviewer took 6 of 12 "complete" route rows on the
+report's word rather than independently re-checking each. Both deploy checks are cheap and should
+run once the rate limit clears, before any production push (already forbidden by this plan's
+Global Constraints regardless).

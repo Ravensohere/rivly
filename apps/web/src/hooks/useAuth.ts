@@ -52,16 +52,15 @@ export function useAuth() {
   // (useEvents, and anything else calling useAuth()) a "new" session/user on
   // each refetch and re-triggering their effects. Memoize on the fields that
   // actually identify the session so identity only changes when they do.
-  const sessionUserId = betterAuthSession?.user.id;
-  const sessionUserEmail = betterAuthSession?.user.email;
-  const sessionUserName = betterAuthSession?.user.name;
-  const sessionToken = (betterAuthSession as { session?: { token?: string } } | null)?.session?.token;
+  const sessionUserId = betterAuthSession?.user?.id;
+  const sessionUserEmail = betterAuthSession?.user?.email;
+  const sessionUserName = betterAuthSession?.user?.name;
   const session: AuthSession | null = useMemo(
     () =>
       sessionUserId
         ? { user: { id: sessionUserId, email: sessionUserEmail, user_metadata: { full_name: sessionUserName } } }
         : null,
-    [sessionUserId, sessionUserEmail, sessionUserName, sessionToken]
+    [sessionUserId, sessionUserEmail, sessionUserName]
   );
   const user: AuthUser | null = useMemo(
     () => (isGuest ? guestUser : session?.user ?? null),

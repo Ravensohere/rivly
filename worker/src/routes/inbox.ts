@@ -148,6 +148,7 @@ inboxRoutes.get('/status', async (c) => {
       categories: DEFAULT_INBOX_CATEGORIES,
       availableCategories: INBOX_CATEGORIES,
       lastScannedAt: null,
+      error: 'Status check failed, try again',
     });
   }
 });
