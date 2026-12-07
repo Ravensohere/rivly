@@ -66,7 +66,9 @@ describe('SignupPage — baseline contract', () => {
     expect(screen.getByText('Start your journey to a calmer, more focused day')).toBeInTheDocument();
 
     expect(screen.getByText('Back to Home').closest('a')).toHaveAttribute('href', '/');
-    expect(screen.getByAltText('Rivly Logo').closest('a')).toHaveAttribute('href', '/');
+    // Logo swapped from a literal PNG to the shared inline "r" mark (same as
+    // LoginPage) per the auth/onboarding visual direction note.
+    expect(screen.getByText('r').closest('a')).toHaveAttribute('href', '/');
     expect(screen.getByText('Terms of Service').closest('a')).toHaveAttribute('href', '/terms');
     expect(screen.getByText('Privacy Policy').closest('a')).toHaveAttribute('href', '/privacy');
     expect(screen.getByText('Log in').closest('a')).toHaveAttribute('href', '/login');

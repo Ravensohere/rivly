@@ -6,6 +6,8 @@ import { useAuthContext } from '@/contexts/AuthContext';
 import { useState } from 'react';
 import { SEO } from '@/components/SEO';
 
+const E = [0.22, 1, 0.36, 1] as const;
+
 export default function SignupPage() {
   const { signInWithGoogle } = useAuthContext();
   const [loading, setLoading] = useState(false);
@@ -51,30 +53,64 @@ export default function SignupPage() {
       </Link>
 
       <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.5 }}
-        className="relative w-full max-w-md space-y-8 bg-card p-6 sm:p-8 rounded-3xl border border-border/50 text-center"
+        initial={{ opacity: 0, y: 24, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.65, ease: E }}
+        className="relative w-full max-w-sm space-y-8 bg-card p-6 sm:p-10 rounded-3xl border border-border/50 text-center"
         style={{ boxShadow: 'var(--shadow-elevated)' }}
       >
         <div className="flex flex-col items-center gap-4">
-          <Link to="/">
-            <img src="/icon-512.png" alt="Rivly Logo" className="w-20 h-20 rounded-2xl shadow-sm hover:scale-105 transition-transform" />
-          </Link>
-          <div className="space-y-2">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.15, duration: 0.5, ease: E }}
+          >
+            <Link to="/">
+              <div
+                className="w-14 h-14 rounded-2xl flex items-center justify-center"
+                style={{
+                  background: 'var(--gradient-indigo)',
+                  boxShadow: '0 4px 20px -4px hsl(235 35% 55% / 0.35)',
+                }}
+              >
+                <span
+                  className="text-white"
+                  style={{
+                    fontFamily: "'Newsreader', Georgia, serif",
+                    fontStyle: 'italic',
+                    fontSize: '1.4rem',
+                    fontWeight: 400,
+                  }}
+                >
+                  r
+                </span>
+              </div>
+            </Link>
+          </motion.div>
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2, duration: 0.5, ease: E }}
+            className="space-y-2"
+          >
             <h1 className="text-3xl font-bold tracking-tight">Create your account</h1>
             <p className="text-muted-foreground">
               Start your journey to a calmer, more focused day
             </p>
-          </div>
+          </motion.div>
         </div>
 
-        <div className="pt-4">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.3, duration: 0.5, ease: E }}
+          className="pt-4"
+        >
           <button
             type="button"
             onClick={handleSignup}
             disabled={loading}
-            className="w-full h-12 rounded-2xl text-base font-medium transition-all duration-300 flex items-center justify-center"
+            className="w-full h-12 rounded-2xl text-base font-medium transition-all duration-300 flex items-center justify-center hover:-translate-y-px disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
             style={{ background: 'var(--gradient-indigo)', border: 'none', color: 'white' }}
           >
             {loading ? (
@@ -93,7 +129,7 @@ export default function SignupPage() {
             )}
             Sign up with Google
           </button>
-        </div>
+        </motion.div>
 
         <p className="px-8 text-center text-xs text-muted-foreground">
           By clicking continue, you agree to our{' '}

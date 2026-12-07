@@ -35,6 +35,8 @@ import {
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+const E = [0.22, 1, 0.36, 1] as const;
+
 type OnboardingStep = 0 | 1 | 2 | 3;
 
 interface OnboardingState {
@@ -74,8 +76,8 @@ function ProgressDots({ current, total }: { current: number; total: number }) {
             width: i === current ? 32 : 8,
           }}
           transition={{ duration: 0.3 }}
-          className={`h-2 rounded-full ${
-            i === current ? 'bg-primary' : 'bg-muted'
+          className={`h-2 rounded-full border ${
+            i === current ? 'bg-primary border-primary' : 'bg-muted border-transparent'
           }`}
         />
       ))}
@@ -305,6 +307,7 @@ function Step2Timer({
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -20 }}
       className="flex flex-col items-center justify-center min-h-[60vh] max-w-md mx-auto px-4"
     >
       <div className="w-48 h-48 rounded-full bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center mb-8 relative">
@@ -745,9 +748,13 @@ export default function OnboardingPage() {
         <AnimatePresence mode="wait">
           <motion.div
             key={step}
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            transition={{ duration: 0.5, ease: E }}
             className="flex-1 flex flex-col"
           >
-            {renderStep()}
+            <div className="card-soft flex-1 flex flex-col">{renderStep()}</div>
           </motion.div>
         </AnimatePresence>
 
