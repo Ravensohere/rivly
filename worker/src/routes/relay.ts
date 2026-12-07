@@ -1,13 +1,14 @@
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
-import { createSupabaseClient } from '../services/supabase';
 import { createEmptyMemory, extractUserFacts, type UserMemory } from '../services/ai/groq';
 
 /**
  * Phone-to-desktop control relay — Cloudflare-native (D1), no Supabase. Mounted at `/relay` in
  * index.ts, a separate prefix from `/api/*` specifically so it does NOT go through the global
- * Supabase JWT authMiddleware; this route group has its own device-secret auth instead (see
- * deviceAuth below). Schema: worker/migrations/0001_create_desktop_relay.sql.
+ * Better Auth session check; this route group has its own device-secret auth instead (see
+ * deviceAuth below). Schema: worker/migrations/0001_create_desktop_relay.sql. The memory-sync
+ * endpoint below writes to APP_DB (riva_memory lives on the Better Auth profiles table, not the
+ * relay's own D1 database) - everything else in this file stays on DESKTOP_RELAY_DB.
  *
  * Supersedes the earlier Supabase-backed version (worker/src/routes/desktop.ts, deleted) — see
  * MERGE_LOG.md for why.
@@ -248,31 +249,30 @@ relayRoutes.post('/devices/:deviceId/memory', async (c) => {
   const transcript = (body.transcript || '').trim();
   if (!transcript) return c.json({ saved: false, reason: 'empty transcript' });
 
-  const supabase = createSupabaseClient(c.env);
-
   for (let attempt = 0; attempt < MEMORY_SYNC_MAX_ATTEMPTS; attempt++) {
-    const { data } = await supabase.from('profiles').select('riva_memory').eq('user_id', ownerUserId).single();
-    const before: UserMemory = data?.riva_memory && typeof data.riva_memory === 'object' ? data.riva_memory : createEmptyMemory();
+    const row = await c.env.APP_DB.prepare('SELECT riva_memory FROM profiles WHERE user_id = ?').bind(ownerUserId).first<{ riva_memory: string }>();
+    const beforeJson = row?.riva_memory ?? JSON.stringify(createEmptyMemory());
+    const parsed = row?.riva_memory ? JSON.parse(row.riva_memory) : null;
+    const before: UserMemory = parsed && typeof parsed === 'object' ? parsed : createEmptyMemory();
     const after = extractUserFacts(before, transcript);
+    const afterJson = JSON.stringify(after);
 
-    if (JSON.stringify(after) === JSON.stringify(before)) {
+    if (afterJson === JSON.stringify(before)) {
       return c.json({ saved: false, reason: 'nothing new extracted' });
     }
 
-    const { data: updated, error } = await supabase
-      .from('profiles')
-      .update({ riva_memory: after })
-      .eq('user_id', ownerUserId)
-      .eq('riva_memory', before as any)
-      .select('user_id');
-
-    if (error) {
+    let result;
+    try {
+      result = await c.env.APP_DB.prepare('UPDATE profiles SET riva_memory = ? WHERE user_id = ? AND riva_memory = ?')
+        .bind(afterJson, ownerUserId, beforeJson)
+        .run();
+    } catch (error) {
       console.error('[Relay] memory sync update error:', error);
       return c.json({ saved: false, reason: 'storage error' }, 500);
     }
-    if (updated && updated.length > 0) {
-      // An update that matches zero rows is not a successful save - only a non-empty
-      // `updated` means the CAS condition held and the row actually changed.
+    if (result.meta.changes > 0) {
+      // A write that matched zero rows is not a successful save - only
+      // changes > 0 means the CAS condition held and the row actually changed.
       return c.json({ saved: true });
     }
     // Someone else wrote riva_memory between our read and write - retry with a fresh read.
@@ -283,7 +283,7 @@ relayRoutes.post('/devices/:deviceId/memory', async (c) => {
 
 // ───────────────────────────────────────────────────────────────────────────
 // Browser-assisted pairing — desktop-facing half. The browser-facing approval
-// endpoints (which need a verified Supabase identity) live in routes/pairing.ts,
+// endpoints (which need a verified Better Auth identity) live in routes/pairing.ts,
 // mounted under /api/pair so they inherit the global authMiddleware; these two
 // stay unauthenticated like /devices/register, since the desktop has no Supabase
 // session. See 0002_device_pairing.sql for the schema and the accepted trust

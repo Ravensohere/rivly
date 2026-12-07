@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { supabase } from '@/integrations/supabase/client';
+import { authClient } from '@/lib/authClient';
 import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -33,12 +33,21 @@ export default function AuthCallbackPage() {
           return;
         }
 
-        // Wait a small amount for Supabase to process the hash/code internally
+        // Real fix (this session): worker/src/index.ts extracts the real
+        // session token from the OAuth callback's own cookie and forwards
+        // it here as ?session_token=, specifically because this page's
+        // origin can never see a cookie the worker's origin set. Capture it
+        // the same way any other sign-in stores its token.
+        const forwardedToken = searchParams.get('session_token');
+        if (forwardedToken) {
+          localStorage.setItem('bearer_token', forwardedToken);
+        }
+
+        // Wait a small amount for the redirect's own effects to settle
         await new Promise(resolve => setTimeout(resolve, 500));
 
-        // Exchange the code for a session
-        const { data, error: sessionError } = await supabase.auth.getSession();
-        
+        const { data, error: sessionError } = await authClient.getSession();
+
         if (sessionError) {
           console.error('[AuthCallback] Session error:', sessionError);
           setStatus('error');
@@ -46,8 +55,8 @@ export default function AuthCallbackPage() {
           return;
         }
 
-        if (data.session) {
-          console.log('[AuthCallback] Session established:', data.session.user.id);
+        if (data?.session) {
+          console.log('[AuthCallback] Session established:', data.session.userId);
           setStatus('success');
           
           // Redirect after a brief delay to show success and let AuthContext catch up
@@ -67,10 +76,10 @@ export default function AuthCallbackPage() {
           // No session yet, Supabase may still be processing
           // Wait a moment and check again
           await new Promise(resolve => setTimeout(resolve, 1500));
-          
-          const { data: retryData, error: retryError } = await supabase.auth.getSession();
-          
-          if (retryError || !retryData.session) {
+
+          const { data: retryData, error: retryError } = await authClient.getSession();
+
+          if (retryError || !retryData?.session) {
             console.error('[AuthCallback] Retry failed:', retryError);
             setStatus('error');
             setErrorMessage('Unable to complete sign in. Please try again.');

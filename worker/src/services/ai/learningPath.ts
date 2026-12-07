@@ -134,7 +134,8 @@ const SOURCE_DOMAINS: Record<ResourceSource, string> = {
 export async function generateLearningPath(
   groqApiKey: string,
   topic: string,
-  youtubeApiKey: string
+  youtubeApiKey: string,
+  modelOverride?: string
 ): Promise<LearningPathResult> {
   const prompt = `You are an expert tutor and curriculum designer. The user wants to learn: "${topic}".
 
@@ -199,7 +200,7 @@ Be SPECIFIC to "${topic}". Don't give generic advice.`;
   // token budgets; this call has 3000 to spend, so it opts back into deeper
   // reasoning where the extra thinking actually shows up in the roadmap.
   const content = (await groqChat(groqApiKey, [{ role: 'user', content: prompt }], {
-    model: MODEL_FOR_TASK.learning_path,
+    model: modelOverride ?? MODEL_FOR_TASK.learning_path,
     temperature: 0.6,
     max_tokens: 3000,
     json: true,

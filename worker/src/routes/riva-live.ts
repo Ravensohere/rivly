@@ -18,7 +18,7 @@
  */
 
 import { Bindings } from '../types';
-import { createClient } from '@supabase/supabase-js';
+import { verifySession } from '../services/auth';
 import {
   connectToGemini,
   sendAudioChunk,
@@ -27,7 +27,7 @@ import {
   type GeminiLiveSession,
   type GeminiServerMessage,
 } from '../services/ai/gemini-live';
-import { summarizeMemoryForPrompt } from '../services/ai/groq';
+import { summarizeMemoryForPrompt, extractUserFacts, createEmptyMemory } from '../services/ai/groq';
 import { getWeather, searchWeb, searchYouTube, getNews } from '../services/tools';
 
 /**
@@ -37,19 +37,36 @@ import { getWeather, searchWeb, searchYouTube, getNews } from '../services/tools
  */
 async function loadPersonalContext(env: Bindings, userId: string): Promise<string> {
   try {
-    const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
-    const { data } = await supabase
-      .from('profiles')
-      .select('riva_memory')
-      .eq('user_id', userId)
-      .single();
-    if (data?.riva_memory && typeof data.riva_memory === 'object') {
-      return summarizeMemoryForPrompt(data.riva_memory);
+    const row = await env.APP_DB.prepare('SELECT riva_memory FROM profiles WHERE user_id = ?').bind(userId).first<{ riva_memory: string }>();
+    const memory = row?.riva_memory ? JSON.parse(row.riva_memory) : null;
+    if (memory && typeof memory === 'object') {
+      return summarizeMemoryForPrompt(memory);
     }
   } catch (e) {
     console.warn('[RivaLive] Memory load failed (continuing without):', e);
   }
   return '';
+}
+
+/**
+ * Runs the user's own spoken words (from inputAudioTranscription, accumulated for one turn)
+ * through the same free, regex-based extractUserFacts the text path (/riva/plan) already uses -
+ * no LLM call here, just pattern matching for things like "I wake up at 6". Saved only if it
+ * actually changed something, so a turn with nothing extractable costs one no-op read, no write.
+ */
+async function saveSpokenFacts(env: Bindings, userId: string, transcript: string): Promise<void> {
+  if (!transcript.trim()) return;
+  try {
+    const row = await env.APP_DB.prepare('SELECT riva_memory FROM profiles WHERE user_id = ?').bind(userId).first<{ riva_memory: string }>();
+    const parsed = row?.riva_memory ? JSON.parse(row.riva_memory) : null;
+    const before = parsed && typeof parsed === 'object' ? parsed : createEmptyMemory();
+    const after = extractUserFacts(before, transcript);
+    if (JSON.stringify(after) === JSON.stringify(before)) return; // nothing new - skip the write
+    await env.APP_DB.prepare('UPDATE profiles SET riva_memory = ? WHERE user_id = ?').bind(JSON.stringify(after), userId).run();
+    console.log(`[RivaLive] Saved spoken facts for user ${userId}`);
+  } catch (e) {
+    console.warn('[RivaLive] Spoken-fact save failed (non-fatal):', e);
+  }
 }
 
 /**
@@ -141,12 +158,24 @@ async function executeFunctionCall(
  * because Cloudflare Workers WebSocket responses (status 101 + webSocket)
  * cannot have extra headers added by CORS or other middleware.
  */
-export function handleRivaLiveWebSocket(request: Request, env: Bindings): Response {
+export async function handleRivaLiveWebSocket(request: Request, env: Bindings): Promise<Response> {
   const url = new URL(request.url);
-  const userId = url.searchParams.get('userId');
-  if (!userId) {
-    return new Response('Missing userId query parameter', { status: 401 });
+  // The browser's native WebSocket API can't set an Authorization header, so
+  // the session token travels as a query param instead - but it is still a
+  // real, server-verified session token, not a bare client-asserted user id
+  // the way this used to work (`?userId=<anything>` with zero verification,
+  // letting anyone read or write another user's riva_memory). Fixed as part
+  // of this migration, not merely ported.
+  const token = url.searchParams.get('token');
+  if (!token) {
+    return new Response('Missing token query parameter', { status: 401 });
   }
+  const sessionHeaders = new Headers({ Authorization: `Bearer ${token}` });
+  const verified = await verifySession(env, sessionHeaders);
+  if (!verified) {
+    return new Response('Invalid or expired session', { status: 401 });
+  }
+  const userId = verified.userId;
   const userName = url.searchParams.get('userName') || undefined;
 
   if (!env.GEMINI_API_KEY) {
@@ -201,6 +230,8 @@ export function handleRivaLiveWebSocket(request: Request, env: Bindings): Respon
   // Load the user's memory, then connect to Gemini. Runs async after the 101
   // response is returned — the browser waits for setup_complete anyway, and a
   // failed connect is reported over the socket instead of an HTTP status.
+  let spokenTranscriptBuffer = '';
+
   (async () => {
   const personalContext = await loadPersonalContext(env, userId);
   try {
@@ -219,8 +250,18 @@ export function handleRivaLiveWebSocket(request: Request, env: Bindings): Respon
           case 'text':
             sendToClient({ type: 'text', text: msg.text });
             break;
+          case 'user_transcript':
+            // Not forwarded to the client - internal only, used to update memory once the
+            // turn completes. Gemini streams this in fragments, so accumulate rather than
+            // treating each fragment as a whole utterance.
+            if (msg.text) spokenTranscriptBuffer += msg.text;
+            break;
           case 'turn_complete':
             sendToClient({ type: 'turn_complete' });
+            if (spokenTranscriptBuffer) {
+              void saveSpokenFacts(env, userId, spokenTranscriptBuffer);
+              spokenTranscriptBuffer = '';
+            }
             break;
           case 'interrupted':
             sendToClient({ type: 'interrupted' });

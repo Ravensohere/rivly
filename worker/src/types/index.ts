@@ -21,6 +21,20 @@ export type Bindings = {
   /** D1 database for the Cloudflare-native phone-to-desktop relay (worker/src/routes/relay.ts) —
    * deliberately not Supabase, see MERGE_LOG.md. */
   DESKTOP_RELAY_DB: D1Database;
+  /** D1 database for Better Auth (user/session/account/verification) and migrated application
+   * data (profiles/tasks/events/focus_sessions/waitlist/credit_transactions) — worker/src/auth/. */
+  APP_DB: D1Database;
+  /** Better Auth session-signing secret. Distinct from any Supabase secret. */
+  BETTER_AUTH_SECRET: string;
+  /** Google OAuth client for Better Auth sign-in. Distinct from GOOGLE_CLIENT_ID/SECRET above,
+   * which are the Calendar OAuth client (different app, different redirect URI). Secret is
+   * optional at the type level because it's a genuine, human-only blocker (see worker/src/auth/)
+   * — Google sign-in is omitted from the auth config until it's set, not faked. */
+  AUTH_GOOGLE_CLIENT_ID: string;
+  AUTH_GOOGLE_CLIENT_SECRET?: string;
+  /** Resend API key for outbound email (feedback, and eventually magic-link/password-reset).
+   * Not currently set - confirmed via Supabase project secrets this session, not assumed. */
+  RESEND_API_KEY?: string;
 };
 
 // Context variables

@@ -11,12 +11,15 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20240117.0",
+    "@types/bcryptjs": "^2.4.6",
     "typescript": "^5.0.4",
     "vitest": "^2.1.9"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
     "@supabase/supabase-js": "^2.95.3",
+    "bcryptjs": "^3.0.3",
+    "better-auth": "^1.7.29",
     "hono": "^4.11.8"
   }
 }

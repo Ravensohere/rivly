@@ -18,7 +18,6 @@ import { FocusTimerProvider } from "@/contexts/FocusTimerContext";
 import { CollectiblesProvider, useCollectiblesContext } from "@/contexts/CollectiblesContext";
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { App as CapApp } from '@capacitor/app';
-import { supabase } from "@/integrations/supabase/client";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 
 const WaitlistScreen = lazy(() => import("@/pages/WaitlistScreen").then(m => ({ default: m.WaitlistScreen })));
@@ -98,22 +97,13 @@ function AppContent() {
       
       if (host === 'auth' && path === '/callback') {
         const hash = url.hash;
-        
-        // Extract the access token from the hash to manually set the session
-        // This ensures the app logs in immediately even if the callback page takes time
-        if (hash) {
-          const params = new URLSearchParams(hash.replace('#', '?'));
-          const accessToken = params.get('access_token');
-          const refreshToken = params.get('refresh_token');
-          
-          if (accessToken && refreshToken) {
-            await supabase.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-            });
-          }
-        }
-        
+        // The Supabase implicit-grant pattern (access_token/refresh_token in
+        // the URL fragment, manually applied via setSession) does not apply
+        // to Better Auth's OAuth flow - its callback is handled server-side
+        // and the session token arrives via the normal fetch response header
+        // mechanism (see lib/authClient.ts), not a deep-link URL fragment.
+        // Native-app Google sign-in via this deep link is a genuine gap,
+        // not silently faked here; AuthCallbackPage.tsx handles the web flow.
         navigate(`/auth/callback${hash}`);
       }
 

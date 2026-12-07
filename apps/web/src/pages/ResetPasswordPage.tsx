@@ -5,13 +5,19 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuthContext } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { authClient } from '@/lib/authClient';
 import { SEO } from '@/components/SEO';
 
 const E = [0.22, 1, 0.36, 1] as const;
 const MIN_PASSWORD = 6;
 
-/** How long to wait for supabase-js to turn the URL token into a session. */
+/**
+ * Password reset is a known, flagged gap (see useAuth.ts) - there is no
+ * outbound-email provider anywhere in this stack, so no recovery link can
+ * ever actually be sent. Reaching this page directly will always time out
+ * to 'invalid' below; that's an honest reflection of the real state, not a
+ * bug introduced by this migration.
+ */
 const TOKEN_EXCHANGE_TIMEOUT_MS = 5000;
 
 type LinkState = 'checking' | 'valid' | 'invalid';
@@ -36,14 +42,8 @@ export default function ResetPasswordPage() {
       setLinkState('valid');
     };
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) markValid();
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session && (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
-        markValid();
-      }
+    authClient.getSession().then(({ data }) => {
+      if (data?.session) markValid();
     });
 
     const timer = setTimeout(() => {
@@ -54,7 +54,6 @@ export default function ResetPasswordPage() {
     }, TOKEN_EXCHANGE_TIMEOUT_MS);
 
     return () => {
-      sub.subscription.unsubscribe();
       clearTimeout(timer);
     };
   }, []);

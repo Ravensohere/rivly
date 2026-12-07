@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuthContext } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { getLocalDateKey } from '@/lib/dateUtils';
 import {
   MorningBridgeSettings,
@@ -30,24 +30,10 @@ export function useMorningBridge() {
       setIsLoading(true);
       try {
         if (user) {
-          // Try Supabase first
-          const { data, error } = await supabase
-            .from('morning_bridge_settings')
-            .select('*')
-            .eq('user_id', user.id)
-            .maybeSingle();
-          
-          if (data && !error) {
-            // Parse actions from Supabase steps table
-            const { data: steps } = await supabase
-              .from('morning_bridge_steps')
-              .select('*')
-              .eq('user_id', user.id)
-              .eq('is_active', true)
-              .order('sort_order', { ascending: true })
-              .limit(MAX_ACTIONS);
-            
-            const actions: MorningBridgeAction[] = (steps || []).map(step => ({
+          const { settings: data, steps } = await api.morningBridge.get();
+
+          if (data) {
+            const actions: MorningBridgeAction[] = (steps || []).slice(0, MAX_ACTIONS).map((step: any) => ({
               id: step.id,
               title: step.title,
               subtitle: step.subtitle || undefined,
@@ -123,43 +109,23 @@ export function useMorningBridge() {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(newSettings));
     } catch {}
 
-    // Save to Supabase if logged in
+    // Save via the worker if logged in
     if (user) {
       try {
-        // Upsert settings
-        await supabase
-          .from('morning_bridge_settings')
-          .upsert({
-            user_id: user.id,
-            is_enabled: newSettings.enabled,
-            window_start: newSettings.wakeTime + ':00',
-            window_end: calculateWindowEnd(newSettings.wakeTime),
-          }, { onConflict: 'user_id' });
-
-        // Update steps - delete old and insert new
-        await supabase
-          .from('morning_bridge_steps')
-          .delete()
-          .eq('user_id', user.id);
-
-        if (newSettings.actions.length > 0) {
-          await supabase
-            .from('morning_bridge_steps')
-            .insert(
-              newSettings.actions.map((action, index) => ({
-                user_id: user.id,
-                title: action.title,
-                subtitle: action.subtitle || null,
-                step_type: action.isCustom ? 'custom' : 'suggested',
-                duration_minutes: action.durationMins || 2,
-                action_kind: 'none',
-                sort_order: index,
-                is_active: true,
-              }))
-            );
-        }
+        await api.morningBridge.save({
+          is_enabled: newSettings.enabled,
+          window_start: newSettings.wakeTime + ':00',
+          window_end: calculateWindowEnd(newSettings.wakeTime),
+          steps: newSettings.actions.map((action) => ({
+            title: action.title,
+            subtitle: action.subtitle || null,
+            step_type: action.isCustom ? 'custom' : 'suggested',
+            duration_minutes: action.durationMins || 2,
+            action_kind: 'none',
+          })),
+        });
       } catch (error) {
-        console.error('[MorningBridge] Error saving to Supabase:', error);
+        console.error('[MorningBridge] Error saving via worker:', error);
       }
     }
   }, [user]);

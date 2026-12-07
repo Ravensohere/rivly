@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { Loader2, CheckCircle2, AlertCircle, Calendar } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
@@ -42,45 +42,18 @@ export default function CalendarCallbackPage() {
           return;
         }
 
-        // Exchange code for tokens via edge function
-        const { data: { session } } = await supabase.auth.getSession();
-        
-        // Check session
-        
-        if (!session) {
-          console.error('[CalendarCallback] No session found');
+        // Exchange code for tokens via the worker (worker/src/routes/googleOauth.ts)
+        let data: { error?: string; email?: string } = {};
+        try {
+          data = await api.googleOauth.callback(code, `${window.location.origin}/calendar/callback`);
+        } catch (fnError: any) {
+          console.error('[CalendarCallback] Worker error:', fnError);
           setStatus('error');
-          setErrorMessage('You must be logged in to connect your calendar');
-          return;
-        }
-
-        // console.log('[CalendarCallback] Invoking google-oauth-callback with code:', code.substring(0, 10) + '...');
-
-        const { data, error: fnError } = await supabase.functions.invoke('google-oauth-callback', {
-          body: { 
-            code,
-            redirectUri: `${window.location.origin}/calendar/callback`,
-          },
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-          },
-        });
-
-        if (fnError) {
-          console.error('[CalendarCallback] Function error:', {
-            message: fnError.message,
-            status: (fnError as any).status,
-            context: (fnError as any).context,
-            details: fnError,
-          });
-          setStatus('error');
-          
-          // Provide more specific error messages
-          if ((fnError as any).status === 401) {
-            setErrorMessage('Authentication failed. Please try logging out and back in, then reconnect your calendar.');
-          } else {
-            setErrorMessage(fnError.message || 'Failed to connect calendar. Please try again.');
-          }
+          setErrorMessage(
+            fnError.message?.includes('401')
+              ? 'Authentication failed. Please try logging out and back in, then reconnect your calendar.'
+              : fnError.message || 'Failed to connect calendar. Please try again.'
+          );
           return;
         }
 

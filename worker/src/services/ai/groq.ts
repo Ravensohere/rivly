@@ -384,21 +384,29 @@ function extractUserFacts(memory: UserMemory, transcript: string): UserMemory {
   if (!m.preferences) m.preferences = {};
   if (!m.userFacts) m.userFacts = [];
 
-  // Wake up time: "I wake up at 6" / "I get up at 7am"
-  const wakeMatch = lower.match(/(?:i\s+)?(?:wake|get)\s+up\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/);
+  // Meridian as spoken or transcribed: "am"/"pm", or dotted "a.m."/"p.m." (how Gemini's
+  // inputAudioTranscription renders spoken times) - captured then dots stripped below.
+  const MERIDIAN = /(a\.?m\.?|p\.?m\.?)/;
+
+  // Wake up time: "I wake up at 6" / "I get up at 7am" / "I wake up around 6 a.m."
+  const wakeMatch = lower.match(
+    new RegExp(`(?:i\\s+)?(?:wake|get)\\s+up\\s+(?:(?:at|around|about)\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*${MERIDIAN.source}?`),
+  );
   if (wakeMatch) {
     let h = parseInt(wakeMatch[1]);
-    const meridian = wakeMatch[3];
+    const meridian = wakeMatch[3]?.replace(/\./g, '');
     if (meridian === 'pm' && h < 12) h += 12;
     if (meridian === 'am' && h === 12) h = 0;
     m.preferences.wakeUpTime = `${h.toString().padStart(2, '0')}:${wakeMatch[2] || '00'}`;
   }
 
-  // Sleep time: "I sleep at 11pm" / "I go to bed at 10"
-  const sleepMatch = lower.match(/(?:i\s+)?(?:sleep|go to bed|sone)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/);
+  // Sleep time: "I sleep at 11pm" / "I go to bed at 10" / "I sleep around 11:00 p.m."
+  const sleepMatch = lower.match(
+    new RegExp(`(?:i\\s+)?(?:sleep|go to bed|sone)\\s+(?:(?:at|around|about)\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*${MERIDIAN.source}?`),
+  );
   if (sleepMatch) {
     let h = parseInt(sleepMatch[1]);
-    const meridian = sleepMatch[3];
+    const meridian = sleepMatch[3]?.replace(/\./g, '');
     if (meridian === 'pm' && h < 12) h += 12;
     if (!meridian && h < 7) h += 12; // assume PM for small numbers
     m.preferences.sleepTime = `${h.toString().padStart(2, '0')}:${sleepMatch[2] || '00'}`;
@@ -467,7 +475,8 @@ export async function correctTranscript(
     frequentTasks?: string[];
     corrections?: { raw: string; corrected: string }[];
     language?: string;
-  }
+  },
+  modelOverride?: string
 ): Promise<TranscriptCorrectionResult> {
   // Skip correction for very short or clearly clean inputs
   if (!rawTranscript || rawTranscript.trim().length < 3) {
@@ -511,7 +520,7 @@ Corrected transcript:`;
     const corrected = await groqChat(
       apiKey,
       [{ role: 'system', content: system }, { role: 'user', content: user }],
-      { temperature: 0.1, max_tokens: 120, timeoutMs: 5000, model: MODEL_FOR_TASK.transcript_fix }
+      { temperature: 0.1, max_tokens: 120, timeoutMs: 5000, model: modelOverride ?? MODEL_FOR_TASK.transcript_fix }
     );
 
     const cleaned = corrected
@@ -990,7 +999,7 @@ function validateRivaResponse(obj: any): obj is RivaResponse {
  * Generate morning briefing using Groq API (short spoken text).
  * Keeps the feature exactly, but fixes sleep scale and reduces randomness.
  */
-export async function generateMorningBriefing(apiKey: string, checkIn: CheckIn, userName: string, memory?: UserMemory): Promise<string> {
+export async function generateMorningBriefing(apiKey: string, checkIn: CheckIn, userName: string, memory?: UserMemory, modelOverride?: string): Promise<string> {
   const mood = clamp(Number(checkIn?.mood ?? 3), 1, 5);
   const energy = clamp(Number(checkIn?.energy ?? 2), 1, 3);
   const sleepRaw = clamp(Number(checkIn?.sleepQuality ?? 7), 1, 10);
@@ -1029,7 +1038,7 @@ Write the morning briefing now.`;
     const content = await groqChat(
       apiKey,
       [{ role: 'system', content: system }, { role: 'user', content: user }],
-      { temperature: 0.35, max_tokens: 120, model: MODEL_FOR_TASK.morning_briefing }
+      { temperature: 0.35, max_tokens: 120, model: modelOverride ?? MODEL_FOR_TASK.morning_briefing }
     );
     return content || `Good morning ${userName}. Let's start gently and take one clear step today.`;
   } catch {
@@ -1041,7 +1050,7 @@ Write the morning briefing now.`;
  * Generate AI insights using Groq API (JSON).
  * Keeps the feature, but hardens parsing & schema validation.
  */
-export async function generateAIInsights(apiKey: string, stats: any, daysBack: number): Promise<{
+export async function generateAIInsights(apiKey: string, stats: any, daysBack: number, modelOverride?: string): Promise<{
   summary: string;
   energyPattern: string | null;
   suggestions: string[];
@@ -1072,7 +1081,7 @@ Return JSON:
       temperature: 0.25,
       max_tokens: 240,
       json: true,
-      model: MODEL_FOR_TASK.insights
+      model: modelOverride ?? MODEL_FOR_TASK.insights
     });
 
     const parsed = safeJsonParse(raw);
@@ -1088,7 +1097,7 @@ Return JSON:
  * Generate orb guide insight (1 sentence).
  * Keeps feature, uses shared Groq client for consistency.
  */
-export async function generateOrbGuide(apiKey: string, focusHistory: any[], userName: string): Promise<string> {
+export async function generateOrbGuide(apiKey: string, focusHistory: any[], userName: string, modelOverride?: string): Promise<string> {
   const prompt = `
 You are a gentle Rhythm Guide.
 Context:
@@ -1103,7 +1112,7 @@ Language: English only. No emojis.`;
     const content = await groqChat(apiKey, [{ role: 'user', content: prompt }], {
       temperature: 0.35,
       max_tokens: 60,
-      model: MODEL_FOR_TASK.orb_guide
+      model: modelOverride ?? MODEL_FOR_TASK.orb_guide
     });
     return content || 'Breathe and find your flow.';
   } catch {
@@ -1349,7 +1358,7 @@ function localRoute(transcript: string, context: ReturnType<typeof compactContex
  * PLUS generate_day_plan (auto schedule) reliably.
  * Now accepts optional memory for personalization.
  */
-export async function generatePlan(apiKey: string, transcript: string, context?: any, memory?: UserMemory): Promise<RivaResponse> {
+export async function generatePlan(apiKey: string, transcript: string, context?: any, memory?: UserMemory, modelOverride?: string): Promise<RivaResponse> {
   const ctx = compactContext(context || {});
   const userTz = ctx.prefs.timezone || 'Asia/Kolkata';
   let nowUserTz: string;
@@ -1587,7 +1596,7 @@ ${memoryHints}
         { role: 'system', content: systemPrompt },
         { role: 'user', content: transcript }
       ],
-      { temperature: 0.2, max_tokens: 380, json: true, model: MODEL_FOR_TASK.command_parse }
+      { temperature: 0.2, max_tokens: 380, json: true, model: modelOverride ?? MODEL_FOR_TASK.command_parse }
     );
     const parsed = safeJsonParse(raw);
     if (!parsed) throw new Error(`Groq JSON Parse Error: ${raw}`);
@@ -1607,7 +1616,7 @@ ${memoryHints}
           { role: 'system', content: systemPrompt },
           { role: 'user', content: `Fix your response to match the required JSON schema ONLY.\nUser request: ${transcript}` }
         ],
-        { temperature: 0.1, max_tokens: 380, json: true, model: MODEL_FOR_TASK.command_parse }
+        { temperature: 0.1, max_tokens: 380, json: true, model: modelOverride ?? MODEL_FOR_TASK.command_parse }
       );
 
       const parsed = safeJsonParse(raw);
@@ -1669,7 +1678,8 @@ export async function generatePlanWithCorrection(
   apiKey: string,
   rawTranscript: string,
   context?: any,
-  memory?: UserMemory
+  memory?: UserMemory,
+  modelOverrides?: { commandParse?: string; transcriptFix?: string }
 ): Promise<{
   response: RivaResponse;
   correction: TranscriptCorrectionResult;
@@ -1682,13 +1692,13 @@ export async function generatePlanWithCorrection(
     recentTasks: getRecentTaskTitles(mem),
     frequentTasks: getTopFrequentTasks(mem),
     corrections: mem.corrections,
-  });
+  }, modelOverrides?.transcriptFix);
 
   const effectiveTranscript = correction.confidence >= 0.4 ? correction.corrected : rawTranscript;
   console.log(`[Riva] Transcript correction: "${rawTranscript}" → "${effectiveTranscript}" (confidence: ${correction.confidence}, changed: ${correction.wasChanged})`);
 
   // Step 2: Generate plan with corrected transcript
-  const response = await generatePlan(apiKey, effectiveTranscript, context, mem);
+  const response = await generatePlan(apiKey, effectiveTranscript, context, mem, modelOverrides?.commandParse);
 
   // Step 3: Update memory
   const entry: MemoryEntry = {

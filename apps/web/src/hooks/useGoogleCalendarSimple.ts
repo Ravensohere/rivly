@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthContext } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { connectGoogleOffline } from '@/lib/googleConnect';
 
 export function useGoogleCalendarSimple() {
@@ -54,10 +54,7 @@ export function useGoogleCalendarSimple() {
     if (!user) return;
 
     try {
-      await supabase
-        .from('google_calendar_connections')
-        .delete()
-        .eq('user_id', user.id);
+      await api.googleCalendarConnection.disconnect();
 
       setIsConnected(false);
       // Settings reads connection state from /api/inbox/status, so drop that
@@ -88,28 +85,12 @@ export function useGoogleCalendarSimple() {
       );
       const userInfo = await userInfoResponse.json();
 
-      // Save to Supabase
-      const connectionData: any = {
-        user_id: user.id,
-        provider: 'google',
+      await api.googleCalendarConnection.save({
         access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token ?? null,
         expires_at: tokens.expires_at,
         email: userInfo.email,
-      };
-
-      // Only include refresh_token if provided (not always available with implicit flow)
-      if (tokens.refresh_token) {
-        connectionData.refresh_token = tokens.refresh_token;
-      }
-
-      const { error } = await supabase
-        .from('google_calendar_connections')
-        .upsert(connectionData);
-
-      if (error) {
-        console.error('Error saving tokens:', error);
-        throw error;
-      }
+      });
     } catch (err) {
       console.error('Error saving tokens:', err);
       throw err;
@@ -123,11 +104,7 @@ export function useGoogleCalendarSimple() {
 
     try {
       // 1. Try getting from DB
-      const { data: connection } = await supabase
-        .from('google_calendar_connections')
-        .select('access_token')
-        .eq('user_id', user.id)
-        .single();
+      const { connection } = await api.googleCalendarConnection.get();
 
       accessToken = connection?.access_token || null;
 
@@ -201,12 +178,8 @@ export function useGoogleCalendarSimple() {
 
     try {
       // 1. Get from DB
-      const { data: connection } = await supabase
-        .from('google_calendar_connections')
-        .select('access_token')
-        .eq('user_id', user.id)
-        .single();
-      
+      const { connection } = await api.googleCalendarConnection.get();
+
       accessToken = connection?.access_token || null;
 
       // 2. Fallback
@@ -261,12 +234,8 @@ export function useGoogleCalendarSimple() {
 
     try {
       // 1. Get from DB
-      const { data: connection } = await supabase
-        .from('google_calendar_connections')
-        .select('access_token')
-        .eq('user_id', user.id)
-        .single();
-      
+      const { connection } = await api.googleCalendarConnection.get();
+
       accessToken = connection?.access_token || null;
 
       // 2. Fallback
@@ -305,12 +274,8 @@ export function useGoogleCalendarSimple() {
 
     try {
       // 1. Get from DB
-      const { data: connection } = await supabase
-        .from('google_calendar_connections')
-        .select('access_token')
-        .eq('user_id', user.id)
-        .single();
-      
+      const { connection } = await api.googleCalendarConnection.get();
+
       accessToken = connection?.access_token || null;
 
       // 2. Fallback

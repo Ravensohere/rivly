@@ -1,11 +1,19 @@
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
-import { createSupabaseClient } from '../services/supabase';
 import { generateAIInsights } from '../services/ai/groq';
+import { resolveModel } from '../services/modelConfig';
 
 const insightsRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-// POST /insights/memory - AI Memory & Insights (Pro Feature)
+/**
+ * Moved from Supabase to D1. The old version queried `tasks`/`focus_sessions`
+ * by a `date_key` / `duration_min` column neither table actually has (the
+ * real schema, confirmed via direct inspection this session, uses
+ * `due_date` / `duration_minutes`) - this endpoint was already broken in
+ * production. `events_ledger` and `time_blocks` never existed either, same
+ * pattern as the rest of this migration; mood/energy/reflection/calendar
+ * stats are reported as unavailable rather than faked.
+ */
 insightsRoutes.post('/memory', async (c) => {
   const userId = c.get('userId');
   const daysBack = parseInt(c.req.query('days') || '7');
@@ -15,110 +23,67 @@ insightsRoutes.post('/memory', async (c) => {
   }
 
   try {
-    const supabase = createSupabaseClient(c.env);
-
-    // Calculate date range
+    const db = c.env.APP_DB;
     const endDate = new Date();
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - daysBack);
-
     const startKey = startDate.toISOString().split('T')[0];
     const endKey = endDate.toISOString().split('T')[0];
 
-    // Fetch User Data
-    const { data: tasks } = await supabase
-      .from('tasks')
-      .select('*')
-      .eq('user_id', userId)
-      .gte('date_key', startKey)
-      .lte('date_key', endKey);
+    const { results: tasks } = await db
+      .prepare('SELECT status FROM tasks WHERE user_id = ? AND due_date >= ? AND due_date <= ? AND deleted_at IS NULL')
+      .bind(userId, startKey, endKey)
+      .all<{ status: string }>();
 
-    const completedTasks = tasks?.filter(t => t.status === 'done').length || 0;
-    const totalTasks = tasks?.length || 0;
+    const completedTasks = tasks.filter((t) => t.status === 'completed').length;
+    const totalTasks = tasks.length;
     const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
-    const { data: focusSessions } = await supabase
-      .from('focus_sessions')
-      .select('*')
-      .eq('user_id', userId)
-      .gte('date_key', startKey)
-      .lte('date_key', endKey);
+    const { results: focusSessions } = await db
+      .prepare('SELECT duration_minutes FROM focus_sessions WHERE user_id = ? AND created_at >= ? AND created_at <= ?')
+      .bind(userId, startDate.toISOString(), endDate.toISOString())
+      .all<{ duration_minutes: number | null }>();
 
-    const totalFocusMinutes = focusSessions?.reduce((acc, s) => acc + (s.duration_min || 0), 0) || 0;
+    const totalFocusMinutes = focusSessions.reduce((acc, s) => acc + (s.duration_minutes || 0), 0);
     const avgFocusPerDay = Math.round(totalFocusMinutes / daysBack);
 
-    const { data: checkIns } = await supabase
-      .from('events_ledger')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('event_type', 'check_in')
-      .gte('date_key', startKey)
-      .lte('date_key', endKey);
-
-    const avgMood = checkIns?.length
-      ? (checkIns.reduce((acc, ci) => acc + (ci.data?.mood || 3), 0) / checkIns.length).toFixed(1)
-      : 'N/A';
-
-    const avgEnergy = checkIns?.length
-      ? (checkIns.reduce((acc, ci) => acc + (ci.data?.energy || 3), 0) / checkIns.length).toFixed(1)
-      : 'N/A';
-
-    const { data: reflections } = await supabase
-      .from('events_ledger')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('event_type', 'reflection')
-      .gte('date_key', startKey)
-      .lte('date_key', endKey);
-
-    const reflectionCount = reflections?.length || 0;
-
-    const { data: timeBlocks } = await supabase
-      .from('time_blocks')
-      .select('*')
-      .eq('user_id', userId)
-      .gte('date_key', startKey)
-      .lte('date_key', endKey);
-
-    const groupedBlocks: Record<string, number> = {};
-    timeBlocks?.forEach(block => {
-      const date = block.date_key;
-      groupedBlocks[date] = (groupedBlocks[date] || 0) + 1;
-    });
-    const busyDays = Object.values(groupedBlocks).filter(count => count >= 5).length;
-
-    // Generate AI Insights
     let aiInsights = {
       summary: "You're building a steady rhythm — keep it up!",
       energyPattern: null,
-      suggestions: [] as string[]
+      suggestions: [] as string[],
     };
 
     if (c.env.GROQ_API_KEY) {
-      aiInsights = await generateAIInsights(c.env.GROQ_API_KEY, {
-        completedTasks,
-        totalTasks,
-        completionRate,
-        totalFocusMinutes,
-        avgFocusPerDay,
-        avgMood,
-        avgEnergy,
-        reflectionCount,
-        busyDays
-      }, daysBack);
+      const insightsModel = await resolveModel(db, 'insights');
+      aiInsights = await generateAIInsights(
+        c.env.GROQ_API_KEY,
+        {
+          completedTasks,
+          totalTasks,
+          completionRate,
+          totalFocusMinutes,
+          avgFocusPerDay,
+          avgMood: 'N/A',
+          avgEnergy: 'N/A',
+          reflectionCount: 0,
+          busyDays: 0,
+        },
+        daysBack,
+        insightsModel
+      );
     }
 
     return c.json({
       period: `${daysBack} days`,
       stats: {
         tasks: { total: totalTasks, completed: completedTasks, completionRate: `${completionRate}%` },
-        focus: { totalMinutes: totalFocusMinutes, avgPerDay: avgFocusPerDay, sessionCount: focusSessions?.length || 0 },
-        wellbeing: { avgMood, avgEnergy, checkInCount: checkIns?.length || 0 },
-        reflection: { count: reflectionCount },
-        calendar: { busyDays, totalBlocks: timeBlocks?.length || 0 }
+        focus: { totalMinutes: totalFocusMinutes, avgPerDay: avgFocusPerDay, sessionCount: focusSessions.length },
+        wellbeing: { avgMood: 'N/A', avgEnergy: 'N/A', checkInCount: 0 },
+        reflection: { count: 0 },
+        calendar: { busyDays: 0, totalBlocks: 0 },
       },
       insights: aiInsights,
-      generatedAt: new Date().toISOString()
+      generatedAt: new Date().toISOString(),
     });
   } catch (error: any) {
     console.error('[Insights] Error:', error);

@@ -19,7 +19,6 @@
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
 
 // --- Config ---
 const SAMPLE_RATE_INPUT = 16000; // Required by Gemini
@@ -280,16 +279,13 @@ export function useGeminiVoice(options: UseGeminiVoiceOptions = {}) {
     setError(null);
     setTranscript('');
 
-    // 1. Get user ID for auth
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session) {
+    // 1. Confirm we have a session token to authenticate the WebSocket with
+    const sessionToken = localStorage.getItem('bearer_token');
+    if (!sessionToken) {
       setError('Sign in to talk to Riva - voice isn\'t available in guest mode yet.');
       connectingRef.current = false;
       return;
     }
-    const userId = session.user.id;
 
     // 2. Request microphone
     let stream: MediaStream;
@@ -312,8 +308,12 @@ export function useGeminiVoice(options: UseGeminiVoiceOptions = {}) {
     }
 
     // 3. Connect WebSocket
-    const wsUrl = `${WS_BASE_URL}/api/riva/live?userId=${encodeURIComponent(userId)}&userName=${encodeURIComponent(userName || '')}`;
-    console.log('[GeminiVoice] Connecting to:', wsUrl);
+    // The worker derives identity from this token server-side (verifySession)
+    // - it no longer trusts a bare userId query param (that was a real
+    // cross-user access gap, fixed as part of this migration).
+    const bearerToken = localStorage.getItem('bearer_token') || '';
+    const wsUrl = `${WS_BASE_URL}/api/riva/live?token=${encodeURIComponent(bearerToken)}&userName=${encodeURIComponent(userName || '')}`;
+    console.log('[GeminiVoice] Connecting to worker WebSocket');
 
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;

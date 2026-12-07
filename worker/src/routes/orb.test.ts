@@ -7,15 +7,22 @@ vi.mock('../config/constants', async (importOriginal) => {
   return { ...actual, CREDIT_COSTS: { orb_guide: 20 } };
 });
 
-const { rpcMock, generateOrbGuideMock } = vi.hoisted(() => ({
-  rpcMock: vi.fn(),
+const { reserveMock, settleMock, refundMock, generateOrbGuideMock } = vi.hoisted(() => ({
+  reserveMock: vi.fn(),
+  settleMock: vi.fn(),
+  refundMock: vi.fn(),
   generateOrbGuideMock: vi.fn(),
 }));
-vi.mock('../services/supabase', () => ({
-  createSupabaseClient: () => ({ rpc: rpcMock }),
+vi.mock('../services/credits', () => ({
+  reserveCredits: reserveMock,
+  settleCreditTransaction: settleMock,
+  refundCreditTransaction: refundMock,
 }));
 vi.mock('../services/ai/groq', () => ({
   generateOrbGuide: generateOrbGuideMock,
+}));
+vi.mock('../services/modelConfig', () => ({
+  resolveModel: vi.fn().mockResolvedValue('openai/gpt-oss-20b'),
 }));
 
 import orbRoutes from './orb';
@@ -35,29 +42,38 @@ function post(app: Hono<any>, body: unknown, idempotencyKey?: string) {
       body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     },
-    { GROQ_API_KEY: 'x' } as any,
+    { GROQ_API_KEY: 'x', APP_DB: {} } as any,
   );
 }
 
 describe('POST /api/orb-guide', () => {
   beforeEach(() => {
-    rpcMock.mockReset();
+    reserveMock.mockReset();
+    settleMock.mockReset();
+    refundMock.mockReset();
     generateOrbGuideMock.mockReset();
   });
 
-  it('never trusts a client-supplied user_id - reserve_credits is always called with the authMiddleware-verified userId', async () => {
-    rpcMock.mockResolvedValueOnce({ data: [{ result_status: 'reserved', transaction_id: 't1', cached_result: null }], error: null });
+  it('never trusts a client-supplied user_id - reserveCredits is always called with the authMiddleware-verified userId', async () => {
+    reserveMock.mockResolvedValueOnce({ status: 'reserved', transactionId: 't1', cachedResult: null });
     generateOrbGuideMock.mockResolvedValueOnce('insight text');
-    rpcMock.mockResolvedValueOnce({ data: true, error: null });
+    settleMock.mockResolvedValueOnce(true);
 
     const app = appWithUser('real-verified-user');
     await post(app, { focusHistory: [], userName: 'Test', user_id: 'someone-elses-id' }, 'key-1');
 
-    expect(rpcMock).toHaveBeenNthCalledWith(1, 'reserve_credits', expect.objectContaining({ p_user_id: 'real-verified-user' }));
+    expect(reserveMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'real-verified-user',
+      20,
+      'key-1',
+      'orb_guide',
+      expect.anything()
+    );
   });
 
   it('returns the existing app-level insufficient_credits shape (200, data.error) rather than throwing', async () => {
-    rpcMock.mockResolvedValueOnce({ data: [{ result_status: 'insufficient_credits', transaction_id: null, cached_result: null }], error: null });
+    reserveMock.mockResolvedValueOnce({ status: 'insufficient_credits', transactionId: null, cachedResult: null });
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'key-2');
@@ -68,65 +84,60 @@ describe('POST /api/orb-guide', () => {
   });
 
   it('a retried request with the same Idempotency-Key replays the settled result instead of calling the provider again', async () => {
-    rpcMock.mockResolvedValueOnce({ data: [{ result_status: 'settled', transaction_id: 't1', cached_result: 'cached insight' }], error: null });
+    reserveMock.mockResolvedValueOnce({ status: 'settled', transactionId: 't1', cachedResult: 'cached insight' });
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'same-key');
     const body = await res.json() as { insight: string };
     expect(body.insight).toBe('cached insight');
     expect(generateOrbGuideMock).not.toHaveBeenCalled();
-    expect(rpcMock).toHaveBeenCalledTimes(1); // reserve only - no settle/refund call for a replay
+    expect(settleMock).not.toHaveBeenCalled();
+    expect(refundMock).not.toHaveBeenCalled();
   });
 
   it('refunds and returns 502 on a known provider failure, never leaving the reservation charged', async () => {
-    rpcMock.mockResolvedValueOnce({ data: [{ result_status: 'reserved', transaction_id: 't1', cached_result: null }], error: null });
+    reserveMock.mockResolvedValueOnce({ status: 'reserved', transactionId: 't1', cachedResult: null });
     generateOrbGuideMock.mockRejectedValueOnce(new Error('groq down'));
-    rpcMock.mockResolvedValueOnce({ data: true, error: null }); // refund_credit_transaction
+    refundMock.mockResolvedValueOnce(true);
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'key-3');
     expect(res.status).toBe(502);
-    expect(rpcMock).toHaveBeenNthCalledWith(2, 'refund_credit_transaction', { p_transaction_id: 't1' });
+    expect(refundMock).toHaveBeenCalledWith(expect.anything(), 't1');
   });
 
   it('settles (not refunds) on a successful provider call', async () => {
-    rpcMock.mockResolvedValueOnce({ data: [{ result_status: 'reserved', transaction_id: 't1', cached_result: null }], error: null });
+    reserveMock.mockResolvedValueOnce({ status: 'reserved', transactionId: 't1', cachedResult: null });
     generateOrbGuideMock.mockResolvedValueOnce('a real insight');
-    rpcMock.mockResolvedValueOnce({ data: true, error: null });
+    settleMock.mockResolvedValueOnce(true);
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'key-4');
     const body = await res.json() as { insight: string };
     expect(body.insight).toBe('a real insight');
-    expect(rpcMock).toHaveBeenNthCalledWith(2, 'settle_credit_transaction', { p_transaction_id: 't1', p_result_text: 'a real insight' });
+    expect(settleMock).toHaveBeenCalledWith(expect.anything(), 't1', 'a real insight');
+    expect(refundMock).not.toHaveBeenCalled();
   });
 
   it('a request replaying a refunded key does not re-invoke the provider or re-charge - tells the caller to retry with a new key', async () => {
-    rpcMock.mockResolvedValueOnce({ data: [{ result_status: 'refunded', transaction_id: 't1', cached_result: null }], error: null });
+    reserveMock.mockResolvedValueOnce({ status: 'refunded', transactionId: 't1', cachedResult: null });
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'key-5');
     expect(res.status).toBe(409);
     expect(generateOrbGuideMock).not.toHaveBeenCalled();
-    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(settleMock).not.toHaveBeenCalled();
+    expect(refundMock).not.toHaveBeenCalled();
   });
 
   it('an unresolved reservation (status still "reserved" on replay - crashed or in flight) is never re-invoked or auto-refunded by a second request under the same key', async () => {
-    // Simulates: first attempt's reserve_credits call already happened (status is 'reserved'
-    // from the ledger's perspective because reserve_credits returns the EXISTING row when the
-    // key already exists), and this second request is what the route sees - it must proceed to
-    // call the provider for this one live invocation (there is exactly one request in flight
-    // here in the test), not somehow detect and refuse a "second" call without separate
-    // request-level coordination. What we're really asserting is the earlier insufficient/
-    // settled/refunded branches don't fire for 'reserved', and no refund happens unless the
-    // provider call itself fails.
-    rpcMock.mockResolvedValueOnce({ data: [{ result_status: 'reserved', transaction_id: 't1', cached_result: null }], error: null });
+    reserveMock.mockResolvedValueOnce({ status: 'reserved', transactionId: 't1', cachedResult: null });
     generateOrbGuideMock.mockResolvedValueOnce('insight');
-    rpcMock.mockResolvedValueOnce({ data: true, error: null });
+    settleMock.mockResolvedValueOnce(true);
 
     const app = appWithUser();
     const res = await post(app, { focusHistory: [], userName: 'Test' }, 'key-6');
     expect(res.status).toBe(200);
-    expect(rpcMock).not.toHaveBeenCalledWith('refund_credit_transaction', expect.anything());
+    expect(refundMock).not.toHaveBeenCalled();
   });
 });

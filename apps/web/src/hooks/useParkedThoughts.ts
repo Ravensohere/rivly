@@ -9,7 +9,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { ParkedThought, ThoughtCategory, ThoughtStatus, mapLegacyCategory } from '@/types/thoughts';
 
@@ -70,16 +70,10 @@ export function useParkedThoughts() {
       setIsLoading(true);
       
       if (user && !isGuest) {
-        // Load from Supabase for logged-in users
         try {
-          const { data, error } = await supabase
-            .from('parked_thoughts')
-            .select('*')
-            .order('created_at', { ascending: false });
-          
-          if (error) throw error;
-          
-          const mapped: ParkedThought[] = (data || []).map(row => ({
+          const { thoughts: rows } = await api.parkedThoughts.list();
+
+          const mapped: ParkedThought[] = (rows || []).map((row: any) => ({
             id: row.id,
             userId: row.user_id,
             text: row.text,
@@ -90,10 +84,10 @@ export function useParkedThoughts() {
             createdAt: row.created_at,
             updatedAt: row.updated_at,
           }));
-          
+
           setThoughts(mapped);
         } catch (error) {
-          console.error('[ParkedThoughts] Failed to load from Supabase:', error);
+          console.error('[ParkedThoughts] Failed to load from worker:', error);
           // Fall back to local storage
           setThoughts(getLocalThoughts());
         }
@@ -143,20 +137,9 @@ export function useParkedThoughts() {
 
     if (user && !isGuest) {
       try {
-        const { error } = await supabase
-          .from('parked_thoughts')
-          .insert({
-            id: newThought.id,
-            user_id: user.id,
-            text,
-            category,
-            status: 'active',
-            tags,
-          });
-        
-        if (error) throw error;
+        await api.parkedThoughts.create(newThought.id, text, category, tags);
       } catch (error) {
-        console.error('[ParkedThoughts] Failed to add to Supabase:', error);
+        console.error('[ParkedThoughts] Failed to add via worker:', error);
         // Revert optimistic update
         setThoughts(prev => prev.filter(t => t.id !== newThought.id));
         return null;
@@ -180,18 +163,9 @@ export function useParkedThoughts() {
 
     if (user && !isGuest) {
       try {
-        const { error } = await supabase
-          .from('parked_thoughts')
-          .update({
-            ...updates,
-            updated_at: now,
-          })
-          .eq('id', id)
-          .eq('user_id', user.id);
-        
-        if (error) throw error;
+        await api.parkedThoughts.update(id, updates);
       } catch (error) {
-        console.error('[ParkedThoughts] Failed to update in Supabase:', error);
+        console.error('[ParkedThoughts] Failed to update via worker:', error);
         return false;
       }
     }
@@ -210,15 +184,9 @@ export function useParkedThoughts() {
 
     if (user && !isGuest) {
       try {
-        const { error } = await supabase
-          .from('parked_thoughts')
-          .update({ status: 'archived', updated_at: now })
-          .eq('id', id)
-          .eq('user_id', user.id);
-        
-        if (error) throw error;
+        await api.parkedThoughts.update(id, { status: 'archived' });
       } catch (error) {
-        console.error('[ParkedThoughts] Failed to archive in Supabase:', error);
+        console.error('[ParkedThoughts] Failed to archive via worker:', error);
         return false;
       }
     }
@@ -242,19 +210,9 @@ export function useParkedThoughts() {
 
     if (user && !isGuest) {
       try {
-        const { error } = await supabase
-          .from('parked_thoughts')
-          .update({ 
-            status: 'converted', 
-            linked_task_id: taskId,
-            updated_at: now 
-          })
-          .eq('id', id)
-          .eq('user_id', user.id);
-        
-        if (error) throw error;
+        await api.parkedThoughts.update(id, { status: 'converted', linked_task_id: taskId });
       } catch (error) {
-        console.error('[ParkedThoughts] Failed to convert in Supabase:', error);
+        console.error('[ParkedThoughts] Failed to convert via worker:', error);
         return false;
       }
     }
@@ -269,15 +227,9 @@ export function useParkedThoughts() {
 
     if (user && !isGuest) {
       try {
-        const { error } = await supabase
-          .from('parked_thoughts')
-          .delete()
-          .eq('id', id)
-          .eq('user_id', user.id);
-        
-        if (error) throw error;
+        await api.parkedThoughts.delete(id);
       } catch (error) {
-        console.error('[ParkedThoughts] Failed to delete from Supabase:', error);
+        console.error('[ParkedThoughts] Failed to delete via worker:', error);
         return false;
       }
     }
@@ -296,15 +248,9 @@ export function useParkedThoughts() {
 
     if (user && !isGuest) {
       try {
-        const { error } = await supabase
-          .from('parked_thoughts')
-          .update({ status: 'active', updated_at: now })
-          .eq('id', id)
-          .eq('user_id', user.id);
-        
-        if (error) throw error;
+        await api.parkedThoughts.update(id, { status: 'active' });
       } catch (error) {
-        console.error('[ParkedThoughts] Failed to restore in Supabase:', error);
+        console.error('[ParkedThoughts] Failed to restore via worker:', error);
         return false;
       }
     }
@@ -321,14 +267,9 @@ export function useParkedThoughts() {
 
     if (user && !isGuest) {
       try {
-        const { error } = await supabase
-          .from('parked_thoughts')
-          .delete()
-          .eq('user_id', user.id);
-        
-        if (error) throw error;
+        await api.parkedThoughts.clearAll();
       } catch (error) {
-        console.error('[ParkedThoughts] Failed to clear all in Supabase:', error);
+        console.error('[ParkedThoughts] Failed to clear all via worker:', error);
         // Reload to restore state if failed
         window.location.reload();
         return false;

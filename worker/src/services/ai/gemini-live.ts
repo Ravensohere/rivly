@@ -1,9 +1,12 @@
 /**
  * Gemini Multimodal Live API — WebSocket relay for Cloudflare Workers
  *
- * Model: gemini-live-2.5-flash-native-audio (GA, Gemini Developer API)
- * Pricing (verified March 2026): $0.30/1M input tokens · $2.50/1M output tokens
- * Cost per 90s session (raw): ~$0.006 (₹0.54) · Working cost with 1.3× buffer: ₹0.70
+ * Model: gemini-3.8-live (current default Live API model, per ai.google.dev/gemini-api/docs/models
+ * as of 2026-12-01). Switched from gemini-2.5-flash-native-audio-latest on the same date: the 2.5
+ * model rejects real audio input with "CONTENT_TYPE_AUDIO is not supported for this model
+ * configuration" once inputAudioTranscription is enabled (confirmed via live test against
+ * production); gemini-3.8-live does not have this problem and supports transcription + native
+ * audio + function calling together (also confirmed live).
  * IMPORTANT: Only native-audio Live API models support WebSocket BidiGenerateContent.
  *            Standard models (flash-lite, etc.) do NOT work with this WebSocket protocol.
  *
@@ -12,8 +15,8 @@
  *
  * Protocol summary (Gemini Live API):
  *   Client → Gemini:
- *     - First message: { setup: { model, generationConfig, systemInstruction, tools } }
- *     - Audio:         { realtimeInput: { mediaChunks: [{ mimeType, data (base64) }] } }
+ *     - First message: { setup: { model, generationConfig, inputAudioTranscription, systemInstruction, tools } }
+ *     - Audio:         { realtimeInput: { audio: { mimeType, data (base64) } } }  (NOT the deprecated mediaChunks array)
  *     - Text:          { clientContent: { turns: [{ role, parts }], turnComplete: true } }
  *     - FunctionResp:  { toolResponse: { functionResponses: [{ id, name, response }] } }
  *
@@ -21,6 +24,7 @@
  *     - setupComplete
  *     - serverContent.modelTurn.parts[].inlineData  (audio chunks)
  *     - serverContent.modelTurn.parts[].text         (text transcript)
+ *     - serverContent.inputTranscription.text         (transcript of the USER's spoken audio)
  *     - serverContent.turnComplete                   (AI finished speaking)
  *     - toolCall.functionCalls[]                     (function calling)
  */
@@ -28,11 +32,11 @@
 const GEMINI_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
-// Stable GA model for the Gemini Live API (bidirectional WebSocket audio streaming).
+// Current default Live API model (bidirectional WebSocket audio streaming). See the file
+// header above for why this isn't gemini-2.5-flash-native-audio-latest anymore.
 // DO NOT change to gemini-2.5-flash-lite or other standard models — they do not
 // support the BidiGenerateContent WebSocket protocol required for real-time audio.
-// Pricing: $0.30/1M input · $2.50/1M output (same as Gemini 2.5 Flash base)
-const GEMINI_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
+const GEMINI_MODEL = 'models/gemini-3.8-live';
 
 /** Tools that Gemini can call — mirrors existing Riva actions */
 const GEMINI_TOOLS = [
@@ -359,6 +363,7 @@ export interface GeminiServerMessage {
     | 'setup_complete'
     | 'audio'
     | 'text'
+    | 'user_transcript'
     | 'turn_complete'
     | 'function_call'
     | 'interrupted'
@@ -419,6 +424,9 @@ export function connectToGemini(
             },
           },
         },
+        // Top-level sibling of generationConfig per the documented BidiGenerateContentSetup
+        // schema (ai.google.dev/gemini-api/docs/transcribe) - NOT nested inside generationConfig.
+        inputAudioTranscription: {},
         systemInstruction: buildSystemInstruction(userName, personalContext),
         tools: GEMINI_TOOLS,
       },
@@ -458,6 +466,12 @@ export function connectToGemini(
               onMessage({ type: 'text', text: part.text });
             }
           }
+        }
+
+        // The user's own words, from inputAudioTranscription - distinct from the model's
+        // `text` type above, which is the model's reply, not the user's speech.
+        if (sc.inputTranscription?.text) {
+          onMessage({ type: 'user_transcript', text: sc.inputTranscription.text });
         }
 
         // Turn complete
@@ -508,6 +522,11 @@ export function connectToGemini(
 
 /**
  * Send a base64 PCM audio chunk to Gemini as realtimeInput.
+ *
+ * `mediaChunks` (an array) is deprecated in the current BidiGenerateContentRealtimeInput
+ * schema - the API docs say only the first entry is honored, the rest silently dropped.
+ * Confirmed live on gemini-3.8-live: `mediaChunks` sent zero response (chunks discarded,
+ * no error). The singular `audio` field below is the current schema.
  */
 export function sendAudioChunk(session: GeminiLiveSession, base64Pcm: string): void {
   if (!session.ready || session.geminiWs.readyState !== WebSocket.OPEN) return;
@@ -515,12 +534,10 @@ export function sendAudioChunk(session: GeminiLiveSession, base64Pcm: string): v
   session.geminiWs.send(
     JSON.stringify({
       realtimeInput: {
-        mediaChunks: [
-          {
-            mimeType: 'audio/pcm;rate=16000',
-            data: base64Pcm,
-          },
-        ],
+        audio: {
+          mimeType: 'audio/pcm;rate=16000',
+          data: base64Pcm,
+        },
       },
     }),
   );

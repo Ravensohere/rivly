@@ -1,8 +1,10 @@
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
-import { createSupabaseClient } from '../services/supabase';
+import { reserveCredits, settleCreditTransaction, refundCreditTransaction } from '../services/credits';
 import { generateOrbGuide } from '../services/ai/groq';
 import { CREDIT_COSTS, MODEL_FOR_TASK } from '../config/constants';
+import { resolveModel } from '../services/modelConfig';
+import { logActivityEvent } from '../services/activity';
 
 const orbRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
@@ -35,45 +37,38 @@ orbRoutes.post('/orb-guide', async (c) => {
 
   try {
     const { focusHistory, userName } = await c.req.json();
-    const supabase = createSupabaseClient(c.env);
 
-    const { data: reserveRows, error: reserveError } = await supabase.rpc('reserve_credits', {
-      p_user_id: userId,
-      p_amount: price,
-      p_idempotency_key: idempotencyKey,
-      p_feature: 'orb_guide',
-      p_model: MODEL_FOR_TASK.orb_guide,
-    });
+    const reservation = await reserveCredits(
+      c.env.APP_DB,
+      userId,
+      price,
+      idempotencyKey,
+      'orb_guide',
+      MODEL_FOR_TASK.orb_guide
+    );
 
-    if (reserveError) {
-      console.error('[OrbGuide] reserve_credits error:', reserveError);
-      return c.json({ error: 'Could not process credits' }, 500);
-    }
-
-    const reservation = reserveRows?.[0];
-
-    if (!reservation || reservation.result_status === 'insufficient_credits') {
+    if (reservation.status === 'insufficient_credits') {
       // 200, matching riva.ts's established shape for this exact app-level state -
       // the frontend checks data.error, not HTTP status, for "out of credits".
       return c.json({ message: "You're out of credits. Please top up to continue using Riva.", data: { error: 'insufficient_credits' } });
     }
 
-    if (reservation.result_status === 'settled') {
+    if (reservation.status === 'settled') {
       // Same idempotency key as a prior, completed request - replay the cached
       // result instead of charging or calling the provider again.
-      return c.json({ insight: reservation.cached_result, audioBase64: null });
+      return c.json({ insight: reservation.cachedResult, audioBase64: null });
     }
 
-    if (reservation.result_status === 'refunded') {
+    if (reservation.status === 'refunded') {
       // The original attempt under this key failed and was refunded - nothing was
       // charged for it, but the key itself is now spent. The client should retry
       // with a fresh Idempotency-Key if it wants another attempt.
       return c.json({ error: 'Previous attempt failed', details: 'retry with a new request' }, 409);
     }
 
-    if (reservation.result_status !== 'reserved' || !reservation.transaction_id) {
-      // Unexpected status shape from the RPC - fail closed rather than guess.
-      console.error('[OrbGuide] unexpected reserve_credits result:', reservation);
+    if (reservation.status !== 'reserved' || !reservation.transactionId) {
+      // Unexpected status shape - fail closed rather than guess.
+      console.error('[OrbGuide] unexpected reserveCredits result:', reservation);
       return c.json({ error: 'Could not process credits' }, 500);
     }
 
@@ -88,7 +83,7 @@ orbRoutes.post('/orb-guide', async (c) => {
     // short-lived claim lock for that; flagged, not solved here.
     const apiKey = c.env.GROQ_API_KEY;
     if (!apiKey) {
-      await supabase.rpc('refund_credit_transaction', { p_transaction_id: reservation.transaction_id });
+      await refundCreditTransaction(c.env.APP_DB, reservation.transactionId);
       return c.json({ error: 'Configuration Error: Missing API Key' }, 500);
     }
 
@@ -97,17 +92,16 @@ orbRoutes.post('/orb-guide', async (c) => {
     // sits charged against a call that never produced a result.
     let insightText: string;
     try {
-      insightText = await generateOrbGuide(apiKey, focusHistory, userName);
+      const orbGuideModel = await resolveModel(c.env.APP_DB, 'orb_guide');
+      insightText = await generateOrbGuide(apiKey, focusHistory, userName, orbGuideModel);
     } catch (providerError: any) {
-      await supabase.rpc('refund_credit_transaction', { p_transaction_id: reservation.transaction_id });
+      await refundCreditTransaction(c.env.APP_DB, reservation.transactionId);
       console.error('Orb Guide provider error (refunded):', providerError);
+      void logActivityEvent(c.env.APP_DB, userId, 'error', { error_type: 'orb_guide_provider_failure', message: providerError.message });
       return c.json({ error: providerError.message || 'Provider request failed' }, 502);
     }
 
-    await supabase.rpc('settle_credit_transaction', {
-      p_transaction_id: reservation.transaction_id,
-      p_result_text: insightText,
-    });
+    await settleCreditTransaction(c.env.APP_DB, reservation.transactionId, insightText);
 
     return c.json({ insight: insightText, audioBase64: null });
   } catch (error: any) {

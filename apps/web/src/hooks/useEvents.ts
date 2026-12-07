@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useAuth } from './useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { format, parseISO, isSameDay } from 'date-fns';
@@ -50,26 +50,17 @@ export function useEvents() {
     }
 
     setLoading(true);
-    const { data, error } = await supabase
-      .from('events')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('date', { ascending: true });
-
-    if (error) {
+    try {
+      const { events } = await api.events.list();
+      setEvents(events as CalendarEvent[]);
+    } catch (error: any) {
       console.error('Error fetching events:', error);
       toast({
         title: 'Error loading events',
         description: error.message,
         variant: 'destructive',
       });
-      setLoading(false);
-      return;
     }
-
-    setEvents(data as CalendarEvent[]);
-    
-    setEvents(data as CalendarEvent[]);
     setLoading(false);
   }, [user, toast]);
 
@@ -89,19 +80,20 @@ export function useEvents() {
       return { error: new Error('Not authenticated') };
     }
 
-    const { data, error } = await supabase
-      .from('events')
-      .insert({
+    try {
+      const { event: created } = await api.events.create({
         ...event,
-        user_id: user.id,
         all_day: event.all_day ?? true,
         reminder_option: event.reminder_option ?? 'none',
         recurring_yearly: event.recurring_yearly ?? false,
-      })
-      .select()
-      .single();
-
-    if (error) {
+      });
+      setEvents(prev => [...prev, created as CalendarEvent]);
+      toast({
+        title: 'Event added',
+        description: `"${event.title}" has been added.`,
+      });
+      return { data: created };
+    } catch (error: any) {
       toast({
         title: 'Error adding event',
         description: error.message,
@@ -109,25 +101,16 @@ export function useEvents() {
       });
       return { error };
     }
-
-    setEvents(prev => [...prev, data as CalendarEvent]);
-    toast({
-      title: 'Event added',
-      description: `"${event.title}" has been added.`,
-    });
-    return { data };
   }, [user, toast]);
 
   // Update event
   const updateEvent = useCallback(async (id: string, updates: Partial<NewEvent>) => {
-    const { data, error } = await supabase
-      .from('events')
-      .update(updates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
+    try {
+      const { event: updated } = await api.events.update(id, updates);
+      setEvents(prev => prev.map(e => e.id === id ? updated as CalendarEvent : e));
+      toast({ title: 'Event updated' });
+      return { data: updated };
+    } catch (error: any) {
       toast({
         title: 'Error updating event',
         description: error.message,
@@ -135,22 +118,16 @@ export function useEvents() {
       });
       return { error };
     }
-
-    setEvents(prev => prev.map(e => e.id === id ? data as CalendarEvent : e));
-    toast({
-      title: 'Event updated',
-    });
-    return { data };
   }, [toast]);
 
   // Delete event
   const deleteEvent = useCallback(async (id: string) => {
-    const { error } = await supabase
-      .from('events')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
+    try {
+      await api.events.delete(id);
+      setEvents(prev => prev.filter(e => e.id !== id));
+      toast({ title: 'Event deleted' });
+      return {};
+    } catch (error: any) {
       toast({
         title: 'Error deleting event',
         description: error.message,
@@ -158,12 +135,6 @@ export function useEvents() {
       });
       return { error };
     }
-
-    setEvents(prev => prev.filter(e => e.id !== id));
-    toast({
-      title: 'Event deleted',
-    });
-    return {};
   }, [toast]);
 
   // Get events for a specific date (including recurring yearly events)

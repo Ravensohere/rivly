@@ -1,10 +1,20 @@
 name = "rivly-api"
 main = "src/index.ts"
 compatibility_date = "2024-01-22"
+# better-auth uses node:crypto and AsyncLocalStorage; compatibility_date predates
+# nodejs_compat-by-default (2026-08-04), so the flag is required explicitly.
+compatibility_flags = ["nodejs_compat"]
 
 [vars]
 # SUPABASE_URL, SUPABASE_ANON_KEY, GROK_API_KEY, GROQ_API_KEY set in dashboard
 # SARVAM_API_KEY, TAVILY_API_KEY, OPENWEATHER_API_KEY, YOUTUBE_API_KEY set in dashboard
+# BETTER_AUTH_SECRET, AUTH_GOOGLE_CLIENT_SECRET set in dashboard as secrets (auth migration).
+# AUTH_GOOGLE_CLIENT_ID is plain below — OAuth client IDs are not secret, they travel in the
+# browser by design. Distinct from GOOGLE_CLIENT_ID/SECRET above, the Calendar OAuth client.
+# Value is the REAL client Supabase Auth already uses for "Sign in with Google" today
+# (read directly from Supabase's auth config this session) — reused, not invented, so the
+# existing Google Cloud OAuth consent/app review status carries over unchanged.
+AUTH_GOOGLE_CLIENT_ID = "901953594606-vidhtrimitv1ugs36d1k7npuvq12p96p.apps.googleusercontent.com"
 
 # Phone-to-desktop relay (Cloudflare-native, no Supabase — see MERGE_LOG.md). Real production D1
 # database, created 2026-11-02 under ravenso.here@gmail.com's account (region APAC). Local `wrangler
@@ -14,3 +24,11 @@ binding = "DESKTOP_RELAY_DB"
 database_name = "rivly-desktop-relay"
 database_id = "ad7afd70-798a-433a-8d6f-54891b79dad6"
 migrations_dir = "migrations"
+
+# Auth + application data (profiles, tasks, events, credit ledger, waitlist), migrated off
+# Supabase per the 2026-12-03 infrastructure decision. Created 2026-12-03, region APAC.
+[[d1_databases]]
+binding = "APP_DB"
+database_name = "rivly-app-db"
+database_id = "281bfabc-0f87-41f8-8fc3-8fc20ca2dd31"
+migrations_dir = "migrations_app"

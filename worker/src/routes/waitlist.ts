@@ -1,12 +1,14 @@
 import { Hono } from 'hono';
 import { Bindings, Variables, WaitlistEntry } from '../types';
-import { createSupabaseClient } from '../services/supabase';
 
 const waitlistRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
+interface WaitlistRow {
+  status: string;
+}
+
 // GET /waitlist/status?email=user@example.com - Check waitlist status (Public)
 waitlistRoutes.get('/status', async (c) => {
-  const supabase = createSupabaseClient(c.env);
   try {
     const email = c.req.query('email')?.toLowerCase().trim();
 
@@ -14,37 +16,27 @@ waitlistRoutes.get('/status', async (c) => {
       return c.json({ error: 'Invalid email address' }, 400);
     }
 
-    // Check if email exists in waitlist
-    const { data, error } = await supabase
-      .from('waitlist')
-      .select('status') // Removed created_at
-      .ilike('email', email) // Case-insensitive check
-      .maybeSingle();
-
-    if (error) {
-      return c.json({ error: error.message }, 500);
-    }
+    const data = await c.env.APP_DB.prepare('SELECT status FROM waitlist WHERE email = ?')
+      .bind(email)
+      .first<WaitlistRow>();
 
     if (!data) {
-      // User not in waitlist at all
       return c.json({
         inWaitlist: false,
         status: 'not_found',
-        message: 'You need to join the waitlist to access the app'
+        message: 'You need to join the waitlist to access the app',
       });
     }
 
-    // User exists in waitlist
     return c.json({
       inWaitlist: true,
       status: data.status,
-      // Removed createdAt from response
-      message: 
-        data.status === 'approved' 
+      message:
+        data.status === 'approved'
           ? 'You have been approved! You can now access the app.'
           : data.status === 'pending'
-          ? 'Your application is still pending review. We\'ll notify you once approved.'
-          : 'Your application was not approved at this time.'
+          ? "Your application is still pending review. We'll notify you once approved."
+          : 'Your application was not approved at this time.',
     });
   } catch (error: any) {
     return c.json({ error: error.message }, 500);
@@ -53,7 +45,6 @@ waitlistRoutes.get('/status', async (c) => {
 
 // POST /waitlist - Public waitlist submission
 waitlistRoutes.post('/', async (c) => {
-  const supabase = createSupabaseClient(c.env);
   try {
     const { email, motivation, user_type, phone }: WaitlistEntry = await c.req.json();
 
@@ -61,26 +52,16 @@ waitlistRoutes.post('/', async (c) => {
       return c.json({ error: 'Invalid email address' }, 400);
     }
 
-    // Use upsert to handle cases where the record already exists
-    const { error } = await supabase
-      .from('waitlist')
-      .upsert(
-        {
-          email,
-          motivation,
-          user_type,
-          phone,
-        },
-        {
-          onConflict: 'email',
-          ignoreDuplicates: false
-        }
-      )
-      .select();
+    const normalizedEmail = email.toLowerCase().trim();
+    const now = new Date().toISOString();
 
-    if (error) {
-      return c.json({ error: error.message }, 500);
-    }
+    await c.env.APP_DB.prepare(
+      `INSERT INTO waitlist (id, email, status, motivation, user_type, phone, joined_at)
+       VALUES (?, ?, 'pending', ?, ?, ?, ?)
+       ON CONFLICT(email) DO UPDATE SET motivation=excluded.motivation, user_type=excluded.user_type, phone=excluded.phone`
+    )
+      .bind(crypto.randomUUID(), normalizedEmail, motivation ?? null, user_type ?? null, phone ?? null, now)
+      .run();
 
     return c.json({ success: true, message: 'Added to waitlist' });
   } catch (error: any) {

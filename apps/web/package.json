@@ -13,8 +13,6 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/xterm": "^6.0.0",
     "@capacitor/android": "^8.1.0",
     "@capacitor/core": "^8.1.0",
     "@capacitor/ios": "^8.1.0",
@@ -22,7 +20,10 @@
     "@vivly/api-client": "*",
     "@vivly/core": "*",
     "@vivly/shared": "*",
-    "@vivly/ui": "*"
+    "@vivly/ui": "*",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "better-auth": "^1.7.29"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",

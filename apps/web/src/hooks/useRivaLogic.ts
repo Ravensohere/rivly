@@ -16,7 +16,6 @@ import { useUserPreferences } from './useUserPreferences';
 import { useLearningPaths } from './useLearningPaths';
 import { useShoppingList } from './useShoppingList';
 import { useFocusSessions } from './useFocusSessions';
-import { supabase } from '@/integrations/supabase/client';
 import { extractTasksFromSpeech } from '@/lib/speechParser';
 import { getUpcomingEvents, getTodayEvent, buildEventMorningMessage } from '@/lib/indianCalendar';
 import { getRivaResponse, getLanguageCode } from '@/lib/rivaLanguage';
@@ -65,35 +64,10 @@ export function useRivaLogic() {
 
   const fetchCredits = useCallback(async () => {
       try {
-          const { data: { user } } = await supabase.auth.getUser();
-          if (!user) return;
-          
-          const { data, error } = await supabase
-              .from('profiles')
-              .select('credits_balance')
-              .eq('user_id', user.id)
-              .single();
-              
-          if (error) {
-              console.warn("[Riva] Credit fetch error:", error.code, error.message);
-              // Profile missing (PGRST116) — try to create it
-              if (error.code === 'PGRST116') {
-                  const { error: insertErr } = await supabase
-                      .from('profiles')
-                      .insert({ user_id: user.id, name: 'User', credits_balance: 500 });
-                  if (insertErr) {
-                      console.warn("[Riva] Could not auto-create profile:", insertErr.message);
-                  } else {
-                      setCredits(500);
-                  }
-              }
-              return;
-          }
-              
-          if (data) {
-              const balance = (data as { credits_balance?: number | null }).credits_balance;
-              setCredits(typeof balance === 'number' ? balance : 0);
-          }
+          const { profile } = await api.profile.get();
+          if (!profile) return;
+          const balance = (profile as { credits_balance?: number | null }).credits_balance;
+          setCredits(typeof balance === 'number' ? balance : 0);
       } catch (e) {
           console.error("Failed to fetch credits", e);
       }
@@ -841,13 +815,7 @@ export function useRivaLogic() {
     console.log('[Riva] Gemini session ended:', reason);
     // Deduct 5 credits for a completed live session (unless it was an error before setup)
     if (reason !== 'unmount') {
-      supabase.auth.getUser().then(({ data: { user } }) => {
-        if (user) {
-          supabase.rpc('deduct_credits', { p_user_id: user.id, amount: 5 }).then(() => {
-            fetchCredits();
-          });
-        }
-      });
+      api.riva.sessionEnd().then(fetchCredits).catch((e) => console.error('[Riva] session-end charge failed', e));
     }
   }, [fetchCredits]);
 

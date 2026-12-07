@@ -1,19 +1,20 @@
 /**
  * auth.ts
  * ─────────────────────────────────────────────────────────────────────────────
- * Access-token verification.
+ * Session verification.
  *
- * Identity is derived from a Supabase access token that we verify against
- * Supabase itself — never from a client-supplied header. The token is checked
- * for shape and expiry locally (cheap, rejects junk without a network round
- * trip) and then validated by Supabase, which is what actually proves the
- * signature.
+ * Identity is derived from a Better Auth session, resolved by Better Auth
+ * itself from the request's `Authorization: Bearer <session-token>` header
+ * (the `bearer()` plugin in worker/src/auth/index.ts) — never from a
+ * client-supplied header we didn't verify. Cut over 2026-12-03 from Supabase
+ * JWT verification; see MERGE_LOG.md for why and what changed.
  *
  * Verified results are cached per isolate so a burst of calls from one client
- * costs one round trip rather than one per request.
+ * costs one D1 read rather than one per request.
  */
 
 import { Bindings } from '../types';
+import { createAuth } from '../auth';
 
 export interface VerifiedUser {
   userId: string;
@@ -36,35 +37,6 @@ export function extractBearerToken(header?: string | null): string | null {
   if (!match) return null;
   const token = match[1].trim();
   return token.length > 0 ? token : null;
-}
-
-/** Decode a JWT payload without trusting it. Returns null on any malformed input. */
-export function decodeJwtPayload(token: string): Record<string, any> | null {
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-
-  try {
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padding = base64.length % 4 === 0 ? '' : '='.repeat(4 - (base64.length % 4));
-    const binary = atob(base64 + padding);
-    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
-    const parsed = JSON.parse(new TextDecoder().decode(bytes));
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * A token with no `exp` counts as expired — we will not accept a credential
- * that never stops being valid.
- */
-export function isTokenExpired(
-  payload: Record<string, any> | null,
-  nowSeconds: number = Date.now() / 1000
-): boolean {
-  if (!payload || typeof payload.exp !== 'number') return true;
-  return payload.exp <= nowSeconds;
 }
 
 /**
@@ -94,50 +66,42 @@ export function __clearVerifyCache(): void {
 }
 
 /**
- * Verify a Supabase access token and return the identity it proves.
- * Returns null for anything we cannot vouch for.
+ * Verify the request's Better Auth session and return the identity it
+ * proves. Returns null for anything we cannot vouch for. Takes the raw
+ * request headers (not a pre-extracted token) because Better Auth's own
+ * `getSession` reads the `Authorization` header itself via the `bearer()`
+ * plugin — we only pre-extract the token here to use as the cache key.
  */
-export async function verifyAccessToken(
+export async function verifySession(
   env: Bindings,
-  token: string
+  headers: Headers
 ): Promise<VerifiedUser | null> {
-  const payload = decodeJwtPayload(token);
-  if (isTokenExpired(payload)) {
-    forget(token);
-    return null;
-  }
+  const token = extractBearerToken(headers.get('Authorization'));
+  if (!token) return null;
 
   const cached = VERIFY_CACHE.get(token);
   if (cached && cached.expiresAt > Date.now()) return cached.user;
   if (cached) forget(token);
 
-  let response: Response;
+  let result: { user: { id: string; email?: string }; session: { expiresAt: Date | string } } | null;
   try {
-    response = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        apikey: env.SUPABASE_ANON_KEY,
-      },
-    });
+    result = (await createAuth(env).api.getSession({ headers })) as typeof result;
   } catch (error) {
-    console.error('[Auth] Token verification request failed:', error);
+    console.error('[Auth] Session verification failed:', error);
     return null;
   }
 
-  if (!response.ok) {
-    forget(token);
-    return null;
-  }
-
-  const body = (await response.json().catch(() => null)) as any;
-  if (!body?.id || typeof body.id !== 'string') return null;
+  if (!result?.user?.id) return null;
 
   const user: VerifiedUser = {
-    userId: body.id,
-    email: typeof body.email === 'string' ? body.email : undefined,
+    userId: result.user.id,
+    email: typeof result.user.email === 'string' ? result.user.email : undefined,
   };
 
-  remember(token, user, payload!.exp as number);
+  const expiresAtMs = result.session?.expiresAt
+    ? new Date(result.session.expiresAt).getTime()
+    : Date.now() + CACHE_TTL_MS;
+  remember(token, user, expiresAtMs / 1000);
   return user;
 }
 

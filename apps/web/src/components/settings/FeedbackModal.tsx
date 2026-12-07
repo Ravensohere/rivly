@@ -10,7 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { Send, Sparkles, Star } from 'lucide-react';
@@ -42,16 +42,12 @@ export function FeedbackModal({ open, onOpenChange }: FeedbackModalProps) {
     setIsSubmitting(true);
 
     try {
-      const { data, error } = await supabase.functions.invoke('send-feedback', {
-        body: {
-          rating,
-          feedback,
-          userEmail: user?.email,
-          userName: user?.user_metadata?.full_name || user?.email?.split('@')[0],
-        }
+      await api.feedback.send({
+        rating,
+        feedback,
+        userEmail: user?.email,
+        userName: user?.user_metadata?.full_name || user?.email?.split('@')[0],
       });
-
-      if (error) throw error;
 
       toast.success('Feedback sent successfully! Thank you.');
       setRating(0);

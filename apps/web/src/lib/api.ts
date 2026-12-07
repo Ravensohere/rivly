@@ -1,16 +1,13 @@
-import { supabase } from '@/integrations/supabase/client';
-
 // Change this to your deployed worker URL when going to production
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://rivly-api.ravenso-here.workers.dev/api';
 
 /**
  * Perform an authenticated fetch to the Cloudflare Worker API
  */
-async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
-  // Get the current user session
-  const { data: { session } } = await supabase.auth.getSession();
-  
-  if (!session) {
+export async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
+  const token = localStorage.getItem('bearer_token');
+
+  if (!token) {
     throw new Error('User not authenticated');
   }
 
@@ -18,7 +15,7 @@ async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
   // user id we send alongside it.
   const headers = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${session.access_token}`,
+    Authorization: `Bearer ${token}`,
     ...options.headers,
   };
 
@@ -40,65 +37,85 @@ async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
 
 export const api = {
   tasks: {
-    list: async (dateKey?: string) => {
-      let query = (supabase as any).from('tasks').select('*');
-      if (dateKey) {
-        query = query.eq('due_date', dateKey);
-      }
-      const { data, error } = await query;
-      if (error) throw error;
-      return { tasks: data };
-    },
-    create: async (task: { title: string; date_key: string; status?: 'todo' | 'done' | 'pending' | 'completed' }) => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('User not authenticated');
-      
-      const dbTask = {
-        title: task.title,
-        status: task.status === 'done' ? 'completed' : 'pending',
-        due_date: task.date_key,
-        user_id: user.id
-      };
-      
-      const { data, error } = await (supabase as any).from('tasks').insert(dbTask).select().single();
-      if (error) throw error;
-      return { task: data };
-    },
-    update: async (id: string, updates: any) => {
-      const { error } = await (supabase as any).from('tasks').update(updates).eq('id', id);
-      if (error) throw error;
-      return { success: true };
-    },
-    delete: async (id: string) => {
-      const { error } = await (supabase as any).from('tasks').delete().eq('id', id);
-      if (error) throw error;
-      return { success: true };
-    },
+    list: (dateKey?: string) => fetchWithAuth(dateKey ? `/tasks?date=${encodeURIComponent(dateKey)}` : '/tasks'),
+    create: (task: { title: string; date_key?: string; due_date?: string; status?: string }) =>
+      fetchWithAuth('/tasks', {
+        method: 'POST',
+        body: JSON.stringify({ ...task, due_date: task.due_date ?? task.date_key }),
+      }),
+    update: (id: string, updates: any) =>
+      fetchWithAuth(`/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id: string) => fetchWithAuth(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   focus: {
-    recordSession: async (session: { 
-      duration_minutes: number; 
+    recordSession: (session: {
+      duration_minutes: number;
       outcome?: 'good' | 'some' | 'notReally';
       started_at: string;
       ended_at: string;
-    }) => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('User not authenticated');
+    }) => fetchWithAuth('/focus', { method: 'POST', body: JSON.stringify(session) }),
+  },
 
-      const { data, error } = await (supabase as any).from('focus_sessions').insert({
-        ...session,
-        user_id: user.id
-      }).select().single();
-      
-      if (error) {
-          console.warn('[API] Failed to record focus session to DB:', error);
-          // Don't throw to avoid disrupting UI, or throw if critical? 
-          // useEventsLedger catches it.
-          throw error;
-      }
-      return { session: data };
-    },
+  events: {
+    list: () => fetchWithAuth('/data/events'),
+    create: (event: any) => fetchWithAuth('/data/events', { method: 'POST', body: JSON.stringify(event) }),
+    update: (id: string, updates: any) =>
+      fetchWithAuth(`/data/events/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id: string) => fetchWithAuth(`/data/events/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+
+  profile: {
+    get: () => fetchWithAuth('/data/profile'),
+    update: (updates: { name?: string; avatar_url?: string; riva_memory?: unknown }) =>
+      fetchWithAuth('/data/profile', { method: 'PATCH', body: JSON.stringify(updates) }),
+  },
+
+  parkedThoughts: {
+    list: () => fetchWithAuth('/data/parked-thoughts'),
+    create: (id: string, text: string, category: string, tags?: string[]) =>
+      fetchWithAuth('/data/parked-thoughts', { method: 'POST', body: JSON.stringify({ id, text, category, tags }) }),
+    update: (id: string, updates: any) =>
+      fetchWithAuth(`/data/parked-thoughts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }),
+    delete: (id: string) => fetchWithAuth(`/data/parked-thoughts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    clearAll: () => fetchWithAuth('/data/parked-thoughts', { method: 'DELETE' }),
+  },
+
+  morningBridge: {
+    get: () => fetchWithAuth('/data/morning-bridge/settings'),
+    save: (payload: unknown) =>
+      fetchWithAuth('/data/morning-bridge/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+  },
+
+  googleCalendarConnection: {
+    get: () => fetchWithAuth('/data/google-calendar-connections'),
+    save: (tokens: { access_token: string; refresh_token?: string | null; expires_at?: string | null; email?: string | null }) =>
+      fetchWithAuth('/data/google-calendar-connections', { method: 'POST', body: JSON.stringify(tokens) }),
+    disconnect: () => fetchWithAuth('/data/google-calendar-connections', { method: 'DELETE' }),
+  },
+
+  googleOauth: {
+    start: (redirectUri: string, includeGmail = false) =>
+      fetchWithAuth('/google-oauth/start', { method: 'POST', body: JSON.stringify({ redirectUri, includeGmail }) }),
+    callback: (code: string, redirectUri: string) =>
+      fetchWithAuth('/google-oauth/callback', { method: 'POST', body: JSON.stringify({ code, redirectUri }) }),
+  },
+
+  feedback: {
+    send: (payload: { rating?: number; feedback: string; userEmail?: string; userName?: string }) =>
+      fetch(`${API_BASE_URL}/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).then((r) => r.json()),
+  },
+
+  focusRooms: {
+    list: () => fetchWithAuth('/data/focus-rooms'),
+    join: (roomId: string) => fetchWithAuth(`/data/focus-rooms/${encodeURIComponent(roomId)}/join`, { method: 'POST' }),
+    heartbeat: (roomId: string) =>
+      fetchWithAuth(`/data/focus-rooms/${encodeURIComponent(roomId)}/heartbeat`, { method: 'POST' }),
+    leave: (roomId: string) => fetchWithAuth(`/data/focus-rooms/${encodeURIComponent(roomId)}/leave`, { method: 'POST' }),
   },
 
   riva: {
@@ -120,6 +137,7 @@ export const api = {
         body: JSON.stringify({ query, maxResults }),
       });
     },
+    sessionEnd: () => fetchWithAuth('/riva/session-end', { method: 'POST', body: '{}' }),
     rhythmGuide: (focusHistory: unknown[], userName: string, idempotencyKey: string) => {
       return fetchWithAuth('/orb-guide', {
         method: 'POST',

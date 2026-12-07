@@ -1,36 +1,55 @@
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
-import { createSupabaseClient } from '../services/supabase';
 
 const focusRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-async function logEvent(supabase: any, userId: string, eventType: string, metadata?: any) {
-  try {
-    await supabase.from('events_ledger').insert({
-      user_id: userId,
-      event_type: eventType,
-      date_key: new Date().toISOString().split('T')[0],
-      metadata
-    });
-  } catch (e) {
-    console.error('[Event Log] Error:', e);
-  }
+interface FocusSessionRow {
+  id: string;
+  user_id: string;
+  duration_minutes: number | null;
+  outcome: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  created_at: string;
 }
 
-// POST /focus - Create a focus session
+// GET /focus
+focusRoutes.get('/', async (c) => {
+  const userId = c.get('userId');
+  const { results } = await c.env.APP_DB.prepare(
+    'SELECT * FROM focus_sessions WHERE user_id = ? ORDER BY created_at DESC'
+  )
+    .bind(userId)
+    .all<FocusSessionRow>();
+  return c.json({ sessions: results });
+});
+
+// POST /focus - create a focus session record
 focusRoutes.post('/', async (c) => {
-  const supabase = createSupabaseClient(c.env);
   const userId = c.get('userId');
   const body = await c.req.json();
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
 
-  const session = { ...body, user_id: userId };
+  await c.env.APP_DB.prepare(
+    `INSERT INTO focus_sessions (id, user_id, duration_minutes, outcome, started_at, ended_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      id,
+      userId,
+      body.duration_minutes ?? null,
+      body.outcome ?? null,
+      body.started_at ?? null,
+      body.ended_at ?? now,
+      now
+    )
+    .run();
 
-  const { data, error } = await supabase.from('focus_sessions').insert(session).select();
-  if (error) return c.json({ error: error.message }, 500);
-
-  await logEvent(supabase, userId, 'focus_completed', { duration_min: body.duration_min });
-
-  return c.json({ session: data[0] });
+  const row = await c.env.APP_DB.prepare('SELECT * FROM focus_sessions WHERE id = ?')
+    .bind(id)
+    .first<FocusSessionRow>();
+  return c.json({ session: row });
 });
 
 export default focusRoutes;

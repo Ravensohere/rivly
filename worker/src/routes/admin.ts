@@ -1,9 +1,42 @@
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
-import { createSupabaseClient } from '../services/supabase';
 import { requireAdmin } from '../middleware/admin';
+import { ACTIVITY_TRACKING_STARTED } from '../config/constants';
 
 const adminRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+/**
+ * Every endpoint below was rewritten this session from Supabase queries
+ * against `events_ledger` and `supabase.auth.admin.listUsers()`.
+ * `events_ledger` never existed on production Supabase (confirmed via
+ * direct inspection) - every one of these 8 endpoints has always returned
+ * zero/empty in production, not "real analytics that needed migrating".
+ *
+ * Each query below is now one of two honest kinds:
+ *  - REAL, FULL HISTORY: computed directly from a table that has existed
+ *    and been written to since real usage began (user, tasks, events,
+ *    focus_sessions, credit_transactions, waitlist, user_subscriptions).
+ *  - REAL, TRACKING-BOUNDED: computed from `activity_events`
+ *    (migrations_app/0006_activity_events.sql), which only started
+ *    recording on ACTIVITY_TRACKING_STARTED. Responses that depend on it
+ *    say so explicitly via `trackingStartedAt` - never implied as longer
+ *    history than actually exists.
+ * Nothing here is fabricated; a feature with no real signal at all
+ * (onboarding check-in, for instance) is reported as "not tracked", not a
+ * made-up number.
+ */
+
+async function approvedUserIds(db: D1Database): Promise<string[]> {
+  const { results } = await db
+    .prepare(`SELECT u.id FROM user u JOIN waitlist w ON w.email = u.email WHERE w.status = 'approved'`)
+    .all<{ id: string }>();
+  return results.map((r) => r.id);
+}
+
+function inClause(ids: string[]): { sql: string; binds: string[] } {
+  if (ids.length === 0) return { sql: '(?)', binds: ['__none__'] };
+  return { sql: `(${ids.map(() => '?').join(',')})`, binds: ids };
+}
 
 // GET /admin/stats - Overall platform metrics
 adminRoutes.get('/stats', async (c) => {
@@ -11,205 +44,93 @@ adminRoutes.get('/stats', async (c) => {
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
-
-    // Time ranges
+    const db = c.env.APP_DB;
     const now = new Date();
-    const today = now.toISOString().split('T')[0];
-    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const todayKey = now.toISOString().slice(0, 10);
+    const weekAgoIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const monthAgoIso = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-    // Get approved waitlist emails and user IDs
-    const { data: waitlistApproved } = await supabase
-      .from('waitlist')
-      .select('email')
-      .eq('status', 'approved');
+    const approved = await approvedUserIds(db);
+    const { sql: inSql, binds: inBinds } = inClause(approved);
 
-    const approvedEmails = waitlistApproved?.map(w => w.email.toLowerCase()) || [];
-    
-    const { data: authUsers } = await supabase.auth.admin.listUsers();
-    const approvedUserIds = authUsers?.users
-      ?.filter((u: any) => u.email && approvedEmails.includes(u.email.toLowerCase()))
-      .map((u: any) => u.id) || [];
+    // Active-user counts: real, but bounded by when activity_events started.
+    const dauRow = await db
+      .prepare(`SELECT COUNT(DISTINCT user_id) as n FROM activity_events WHERE user_id IN ${inSql} AND created_at >= ?`)
+      .bind(...inBinds, todayKey)
+      .first<{ n: number }>();
+    const wauRow = await db
+      .prepare(`SELECT COUNT(DISTINCT user_id) as n FROM activity_events WHERE user_id IN ${inSql} AND created_at >= ?`)
+      .bind(...inBinds, weekAgoIso)
+      .first<{ n: number }>();
+    const mauRow = await db
+      .prepare(`SELECT COUNT(DISTINCT user_id) as n FROM activity_events WHERE user_id IN ${inSql} AND created_at >= ?`)
+      .bind(...inBinds, monthAgoIso)
+      .first<{ n: number }>();
 
-    // Filter events by approved users only
-    const filterByApproved = approvedUserIds.length > 0 ? approvedUserIds : [''];
+    // Full-history real metrics from the actual data tables.
+    const focusRow = await db
+      .prepare(
+        `SELECT COUNT(*) as sessions, COALESCE(SUM(duration_minutes),0) as minutes, COUNT(DISTINCT user_id) as users
+         FROM focus_sessions WHERE user_id IN ${inSql} AND created_at >= ?`
+      )
+      .bind(...inBinds, weekAgoIso)
+      .first<{ sessions: number; minutes: number; users: number }>();
 
-    // 1. User Metrics (only approved users)
-    const { data: allUsers } = await supabase
-      .from('events_ledger')
-      .select('user_id')
-      .in('user_id', filterByApproved);
+    const tasksCreatedRow = await db
+      .prepare(`SELECT COUNT(*) as n FROM tasks WHERE user_id IN ${inSql} AND created_at >= ?`)
+      .bind(...inBinds, weekAgoIso)
+      .first<{ n: number }>();
+    const tasksCompletedRow = await db
+      .prepare(`SELECT COUNT(*) as n FROM tasks WHERE user_id IN ${inSql} AND created_at >= ? AND status = 'completed'`)
+      .bind(...inBinds, weekAgoIso)
+      .first<{ n: number }>();
 
-    const uniqueUsers = new Set(allUsers?.map(u => u.user_id) || []).size;
-
-    // Daily Active Users
-    const { data: dauData } = await supabase
-      .from('events_ledger')
-      .select('user_id')
-      .gte('date_key', today)
-      .in('user_id', filterByApproved);
-
-    const dau = new Set(dauData?.map(u => u.user_id) || []).size;
-
-    // Weekly Active Users
-    const { data: wauData } = await supabase
-      .from('events_ledger')
-      .select('user_id')
-      .gte('date_key', weekAgo)
-      .in('user_id', filterByApproved);
-
-    const wau = new Set(wauData?.map(u => u.user_id) || []).size;
-
-    // Monthly Active Users
-    const { data: mauData } = await supabase
-      .from('events_ledger')
-      .select('user_id')
-      .gte('date_key', monthAgo)
-      .in('user_id', filterByApproved);
-
-    const mau = new Set(mauData?.map(u => u.user_id) || []).size;
-
-    // 2. Feature Usage Metrics (only approved users)
-    const { data: focusSessions } = await supabase
-      .from('focus_sessions')
-      .select('*')
-      .gte('date_key', weekAgo)
-      .in('user_id', filterByApproved);
-
-    const totalFocusMinutes = focusSessions?.reduce((acc, s) => acc + (s.duration_min || 0), 0) || 0;
-    const avgFocusPerSession = focusSessions?.length ? totalFocusMinutes / focusSessions.length : 0;
-
-    const { count: tasksCreatedWeek } = await supabase
-      .from('tasks')
-      .select('*', { count: 'exact', head: true })
-      .gte('date_key', weekAgo)
-      .in('user_id', filterByApproved);
-
-    const { count: tasksCompletedWeek } = await supabase
-      .from('tasks')
-      .select('*', { count: 'exact', head: true })
-      .gte('date_key', weekAgo)
-      .eq('status', 'done')
-      .in('user_id', filterByApproved);
-
-    const completionRate = tasksCreatedWeek ? Math.round(((tasksCompletedWeek || 0) / tasksCreatedWeek) * 100) : 0;
-
-    // 3. AI Feature Usage (only approved users)
-    const { data: checkIns } = await supabase
-      .from('events_ledger')
-      .select('*')
-      .eq('event_type', 'check_in')
-      .gte('date_key', weekAgo)
-      .in('user_id', filterByApproved);
-
-    const { data: reflections } = await supabase
-      .from('events_ledger')
-      .select('*')
-      .eq('event_type', 'reflection')
-      .gte('date_key', weekAgo)
-      .in('user_id', filterByApproved);
-
-    const { data: sleepLogs } = await supabase
-      .from('events_ledger')
-      .select('*')
-      .eq('event_type', 'sleep')
-      .gte('date_key', weekAgo)
-      .in('user_id', filterByApproved);
-
-    // 4. Waitlist Metrics
-    const { data: waitlist } = await supabase
-      .from('waitlist')
-      .select('*');
-
+    const waitlistRows = await db.prepare('SELECT status FROM waitlist').all<{ status: string }>();
     const waitlistStats = {
-      total: waitlist?.length || 0,
-      approved: waitlist?.filter(w => w.status === 'approved').length || 0,
-      pending: waitlist?.filter(w => w.status === 'pending').length || 0,
-      rejected: waitlist?.filter(w => w.status === 'rejected').length || 0,
+      total: waitlistRows.results.length,
+      approved: waitlistRows.results.filter((w) => w.status === 'approved').length,
+      pending: waitlistRows.results.filter((w) => w.status === 'pending').length,
+      rejected: waitlistRows.results.filter((w) => w.status === 'rejected').length,
     };
 
-    // 5. Engagement Metrics (only approved users)
-    const { data: yesterdayData } = await supabase
-      .from('events_ledger')
-      .select('user_id')
-      .eq('date_key', yesterday)
-      .in('user_id', filterByApproved);
+    const creditsRow = await db
+      .prepare('SELECT COALESCE(SUM(credits_balance),0) as total, COUNT(*) as n FROM profiles')
+      .first<{ total: number; n: number }>();
 
-    const dauYesterday = new Set(yesterdayData?.map(u => u.user_id) || []).size;
-    const dauGrowth = dauYesterday ? Math.round(((dau - dauYesterday) / dauYesterday) * 100) : 0;
+    const proRow = await db
+      .prepare("SELECT COUNT(*) as n FROM user_subscriptions WHERE status = 'active'")
+      .first<{ n: number }>();
 
-    // 6. Retention (only approved users)
-    const { data: sevenDaysAgo } = await supabase
-      .from('events_ledger')
-      .select('user_id')
-      .eq('date_key', weekAgo)
-      .in('user_id', filterByApproved);
+    const totalUsersRow = await db.prepare('SELECT COUNT(*) as n FROM user').first<{ n: number }>();
 
-    const usersSevenDaysAgo = new Set(sevenDaysAgo?.map(u => u.user_id) || []);
-    const retainedUsers = [...usersSevenDaysAgo].filter(uid =>
-      wauData?.some(u => u.user_id === uid)
-    ).length;
-
-    const retentionRate = usersSevenDaysAgo.size ? Math.round((retainedUsers / usersSevenDaysAgo.size) * 100) : 0;
-
-    // 7. Credit Usage (only approved users)
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('credits_balance, created_at')
-      .limit(1000);
-
-    const totalCredits = profiles?.reduce((acc, p) => acc + (p.credits_balance || 0), 0) || 0;
-    const avgCredits = profiles?.length ? Math.round(totalCredits / profiles.length) : 0;
-
-    // 8. Pro/Paid Tier Users
-    const { data: proUsers } = await supabase
-      .from('profiles')
-      .select('user_id, subscription_tier')
-      .eq('subscription_tier', 'pro');
+    const tasksCreated = tasksCreatedRow?.n ?? 0;
+    const tasksCompleted = tasksCompletedRow?.n ?? 0;
+    const completionRate = tasksCreated ? Math.round((tasksCompleted / tasksCreated) * 100) : 0;
 
     return c.json({
       timestamp: new Date().toISOString(),
+      trackingStartedAt: ACTIVITY_TRACKING_STARTED,
       users: {
-        total: uniqueUsers,
-        dau,
-        wau,
-        mau,
-        dauYesterday,
-        dauGrowth: `${dauGrowth}%`,
-        retentionRate7Day: `${retentionRate}%`,
-        proUsers: proUsers?.length || 0,
+        total: totalUsersRow?.n ?? 0,
+        dau: dauRow?.n ?? 0,
+        wau: wauRow?.n ?? 0,
+        mau: mauRow?.n ?? 0,
+        proUsers: proRow?.n ?? 0,
         waitlistApproved: waitlistStats.approved,
+        note: 'dau/wau/mau are real but only reflect activity since trackingStartedAt',
       },
       engagement: {
         focusSessions: {
-          total: focusSessions?.length || 0,
-          totalMinutes: totalFocusMinutes,
-          avgMinutesPerSession: Math.round(avgFocusPerSession),
-          usersWithFocus: new Set(focusSessions?.map(s => s.user_id) || []).size,
+          total: focusRow?.sessions ?? 0,
+          totalMinutes: focusRow?.minutes ?? 0,
+          avgMinutesPerSession: focusRow?.sessions ? Math.round((focusRow.minutes ?? 0) / focusRow.sessions) : 0,
+          usersWithFocus: focusRow?.users ?? 0,
         },
-        tasks: {
-          created: tasksCreatedWeek,
-          completed: tasksCompletedWeek,
-          completionRate: `${completionRate}%`,
-        },
-        checkIns: {
-          total: checkIns?.length || 0,
-          usersWithCheckIn: new Set(checkIns?.map(c => c.user_id) || []).size,
-        },
-        reflections: {
-          total: reflections?.length || 0,
-          usersWithReflection: new Set(reflections?.map(r => r.user_id) || []).size,
-        },
-        sleep: {
-          total: sleepLogs?.length || 0,
-          usersWithSleep: new Set(sleepLogs?.map(s => s.user_id) || []).size,
-        },
+        tasks: { created: tasksCreated, completed: tasksCompleted, completionRate: `${completionRate}%` },
       },
       credits: {
-        totalDistributed: totalCredits,
-        avgPerUser: avgCredits,
+        totalDistributed: creditsRow?.total ?? 0,
+        avgPerUser: creditsRow?.n ? Math.round((creditsRow.total ?? 0) / creditsRow.n) : 0,
       },
       waitlist: waitlistStats,
     });
@@ -219,110 +140,95 @@ adminRoutes.get('/stats', async (c) => {
   }
 });
 
-// GET /admin/user-timeline - Daily user activity over time
+// GET /admin/user-timeline - Daily activity over time
 adminRoutes.get('/user-timeline', async (c) => {
   const authError = requireAdmin(c);
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
     const days = parseInt(c.req.query('days') || '30');
+    const startIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-    const startKey = startDate.toISOString().split('T')[0];
+    // Real, full-history signals - no activity_events dependency.
+    const { results: taskRows } = await db
+      .prepare(`SELECT substr(created_at,1,10) as d, COUNT(*) as n FROM tasks WHERE created_at >= ? GROUP BY d`)
+      .bind(startIso)
+      .all<{ d: string; n: number }>();
+    const { results: focusRows } = await db
+      .prepare(`SELECT substr(created_at,1,10) as d, COUNT(*) as n FROM focus_sessions WHERE created_at >= ? GROUP BY d`)
+      .bind(startIso)
+      .all<{ d: string; n: number }>();
+    // Tracking-bounded signal.
+    const { results: activityRows } = await db
+      .prepare(`SELECT substr(created_at,1,10) as d, COUNT(DISTINCT user_id) as users, COUNT(*) as n FROM activity_events WHERE created_at >= ? GROUP BY d`)
+      .bind(startIso)
+      .all<{ d: string; users: number; n: number }>();
 
-    const { data: events } = await supabase
-      .from('events_ledger')
-      .select('date_key, user_id, event_type')
-      .gte('date_key', startKey);
+    const byDate: Record<string, { activeUsers: number; totalEvents: number; focusSessions: number; tasksCreated: number }> = {};
+    for (const row of activityRows) byDate[row.d] = { activeUsers: row.users, totalEvents: row.n, focusSessions: 0, tasksCreated: 0 };
+    for (const row of focusRows) {
+      byDate[row.d] = byDate[row.d] ?? { activeUsers: 0, totalEvents: 0, focusSessions: 0, tasksCreated: 0 };
+      byDate[row.d].focusSessions = row.n;
+    }
+    for (const row of taskRows) {
+      byDate[row.d] = byDate[row.d] ?? { activeUsers: 0, totalEvents: 0, focusSessions: 0, tasksCreated: 0 };
+      byDate[row.d].tasksCreated = row.n;
+    }
 
-    // Group by date
-    const byDate: Record<string, { users: Set<string>; events: number; focus: number; tasks: number; reflections: number }> = {};
+    const timeline = Object.entries(byDate)
+      .map(([date, data]) => ({ date, ...data }))
+      .sort((a, b) => a.date.localeCompare(b.date));
 
-    events?.forEach(e => {
-      if (!byDate[e.date_key]) {
-        byDate[e.date_key] = { users: new Set(), events: 0, focus: 0, tasks: 0, reflections: 0 };
-      }
-      byDate[e.date_key].users.add(e.user_id);
-      byDate[e.date_key].events++;
-
-      if (e.event_type === 'focus_completed') byDate[e.date_key].focus++;
-      if (e.event_type === 'task_created') byDate[e.date_key].tasks++;
-      if (e.event_type === 'reflection') byDate[e.date_key].reflections++;
-    });
-
-    const timeline = Object.entries(byDate).map(([date, data]) => ({
-      date,
-      activeUsers: data.users.size,
-      totalEvents: data.events,
-      focusSessions: data.focus,
-      tasksCreated: data.tasks,
-      reflections: data.reflections,
-    })).sort((a, b) => a.date.localeCompare(b.date));
-
-    return c.json({ timeline });
+    return c.json({ trackingStartedAt: ACTIVITY_TRACKING_STARTED, timeline });
   } catch (error: any) {
     console.error('[Admin Timeline] Error:', error);
     return c.json({ error: error.message }, 500);
   }
 });
 
-// GET /admin/feature-adoption - Which features are being used
+// GET /admin/feature-adoption - Which features are being used (full history, no tracking table needed)
 adminRoutes.get('/feature-adoption', async (c) => {
   const authError = requireAdmin(c);
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
+    const weekAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    const weekAgo = new Date();
-    weekAgo.setDate(weekAgo.getDate() - 7);
-    const weekKey = weekAgo.toISOString().split('T')[0];
+    const totalUsersRow = await db.prepare('SELECT COUNT(*) as n FROM user').first<{ n: number }>();
+    const totalUsers = totalUsersRow?.n ?? 0;
 
-    // Get all active users
-    const { data: allEvents } = await supabase
-      .from('events_ledger')
-      .select('user_id, event_type')
-      .gte('date_key', weekKey);
+    const focusUsers = await db
+      .prepare('SELECT COUNT(DISTINCT user_id) as n FROM focus_sessions WHERE created_at >= ?')
+      .bind(weekAgoIso)
+      .first<{ n: number }>();
+    const taskUsers = await db
+      .prepare('SELECT COUNT(DISTINCT user_id) as n FROM tasks WHERE created_at >= ?')
+      .bind(weekAgoIso)
+      .first<{ n: number }>();
+    const eventUsers = await db
+      .prepare('SELECT COUNT(DISTINCT user_id) as n FROM events WHERE created_at >= ?')
+      .bind(weekAgoIso)
+      .first<{ n: number }>();
+    const thoughtUsers = await db
+      .prepare('SELECT COUNT(DISTINCT user_id) as n FROM parked_thoughts WHERE created_at >= ?')
+      .bind(weekAgoIso)
+      .first<{ n: number }>();
+    const calendarUsers = await db
+      .prepare('SELECT COUNT(DISTINCT user_id) as n FROM google_calendar_connections')
+      .first<{ n: number }>();
 
-    const activeUsers = new Set(allEvents?.map(e => e.user_id) || []);
-    const totalActiveUsers = activeUsers.size;
-
-    // Get users who used each feature
-    const usersWithFocus = new Set(allEvents?.filter(e => e.event_type === 'focus_completed').map(e => e.user_id) || []);
-    const usersWithTasks = new Set(allEvents?.filter(e => e.event_type === 'task_created').map(e => e.user_id) || []);
-    const usersWithCheckIn = new Set(allEvents?.filter(e => e.event_type === 'check_in').map(e => e.user_id) || []);
-    const usersWithReflection = new Set(allEvents?.filter(e => e.event_type === 'reflection').map(e => e.user_id) || []);
-    const usersWithSleep = new Set(allEvents?.filter(e => e.event_type === 'sleep').map(e => e.user_id) || []);
-
-    const adoption = (users: Set<string>) => {
-      return totalActiveUsers ? Math.round((users.size / totalActiveUsers) * 100) : 0;
-    };
+    const adoption = (n: number) => (totalUsers ? Math.round((n / totalUsers) * 100) : 0);
 
     return c.json({
-      totalActiveUsers,
+      totalUsers,
       features: {
-        focusTimer: {
-          users: usersWithFocus.size,
-          adoption: `${adoption(usersWithFocus)}%`,
-        },
-        tasks: {
-          users: usersWithTasks.size,
-          adoption: `${adoption(usersWithTasks)}%`,
-        },
-        checkIn: {
-          users: usersWithCheckIn.size,
-          adoption: `${adoption(usersWithCheckIn)}%`,
-        },
-        reflection: {
-          users: usersWithReflection.size,
-          adoption: `${adoption(usersWithReflection)}%`,
-        },
-        sleep: {
-          users: usersWithSleep.size,
-          adoption: `${adoption(usersWithSleep)}%`,
-        },
+        focusTimer: { users: focusUsers?.n ?? 0, adoption: `${adoption(focusUsers?.n ?? 0)}%` },
+        tasks: { users: taskUsers?.n ?? 0, adoption: `${adoption(taskUsers?.n ?? 0)}%` },
+        calendarEvents: { users: eventUsers?.n ?? 0, adoption: `${adoption(eventUsers?.n ?? 0)}%` },
+        parkedThoughts: { users: thoughtUsers?.n ?? 0, adoption: `${adoption(thoughtUsers?.n ?? 0)}%` },
+        googleCalendarConnected: { users: calendarUsers?.n ?? 0, adoption: `${adoption(calendarUsers?.n ?? 0)}%` },
       },
     });
   } catch (error: any) {
@@ -331,57 +237,47 @@ adminRoutes.get('/feature-adoption', async (c) => {
   }
 });
 
-// GET /admin/voice-usage - Voice/AI command usage metrics
+// GET /admin/voice-usage - Voice/AI command usage. Entirely tracking-bounded:
+// there is no other real signal for Riva command/voice-session counts.
 adminRoutes.get('/voice-usage', async (c) => {
   const authError = requireAdmin(c);
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
     const days = parseInt(c.req.query('days') || '30');
+    const startIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-    const startKey = startDate.toISOString().split('T')[0];
+    const { results: events } = await db
+      .prepare(
+        `SELECT user_id, event_type, substr(created_at,1,10) as d, created_at FROM activity_events
+         WHERE event_type IN ('riva_command','voice_session','morning_briefing') AND created_at >= ?
+         ORDER BY created_at DESC`
+      )
+      .bind(startIso)
+      .all<{ user_id: string; event_type: string; d: string; created_at: string }>();
 
-    // Get Riva/voice events
-    const { data: voiceEvents } = await supabase
-      .from('events_ledger')
-      .select('user_id, event_type, date_key, created_at')
-      .in('event_type', ['riva_command', 'voice_command', 'ai_chat', 'morning_briefing'])
-      .gte('date_key', startKey)
-      .order('created_at', { ascending: false });
-
-    const voiceUsers = new Set(voiceEvents?.map(e => e.user_id) || []);
-    
-    // Group by date
+    const voiceUsers = new Set(events.map((e) => e.user_id));
     const byDate: Record<string, { users: Set<string>; commands: number }> = {};
-    voiceEvents?.forEach(e => {
-      if (!byDate[e.date_key]) {
-        byDate[e.date_key] = { users: new Set(), commands: 0 };
-      }
-      byDate[e.date_key].users.add(e.user_id);
-      byDate[e.date_key].commands++;
-    });
-
-    const timeline = Object.entries(byDate).map(([date, data]) => ({
-      date,
-      activeUsers: data.users.size,
-      totalCommands: data.commands,
-    })).sort((a, b) => a.date.localeCompare(b.date));
-
-    // Event type breakdown
     const eventBreakdown: Record<string, number> = {};
-    voiceEvents?.forEach(e => {
+    for (const e of events) {
+      byDate[e.d] = byDate[e.d] ?? { users: new Set(), commands: 0 };
+      byDate[e.d].users.add(e.user_id);
+      byDate[e.d].commands++;
       eventBreakdown[e.event_type] = (eventBreakdown[e.event_type] || 0) + 1;
-    });
+    }
+
+    const timeline = Object.entries(byDate)
+      .map(([date, data]) => ({ date, activeUsers: data.users.size, totalCommands: data.commands }))
+      .sort((a, b) => a.date.localeCompare(b.date));
 
     return c.json({
-      period: { start: startKey, days },
+      period: { start: startIso.slice(0, 10), days },
+      trackingStartedAt: ACTIVITY_TRACKING_STARTED,
       summary: {
-        totalCommands: voiceEvents?.length || 0,
+        totalCommands: events.length,
         uniqueUsers: voiceUsers.size,
-        avgCommandsPerUser: voiceUsers.size ? Math.round((voiceEvents?.length || 0) / voiceUsers.size) : 0,
+        avgCommandsPerUser: voiceUsers.size ? Math.round(events.length / voiceUsers.size) : 0,
       },
       eventTypes: eventBreakdown,
       timeline,
@@ -392,85 +288,59 @@ adminRoutes.get('/voice-usage', async (c) => {
   }
 });
 
-// GET /admin/credit-usage - Credit consumption analytics
+// GET /admin/credit-usage - Real credit ledger analytics, from
+// credit_transactions directly (more accurate than the old metadata-guessing
+// approach ever was - this table records every real charge).
 adminRoutes.get('/credit-usage', async (c) => {
   const authError = requireAdmin(c);
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
+    const { results: profiles } = await db
+      .prepare('SELECT user_id, credits_balance, subscription_tier FROM profiles ORDER BY credits_balance DESC')
+      .all<{ user_id: string; credits_balance: number; subscription_tier: string }>();
 
-    // Get approved waitlist emails
-    const { data: waitlistApproved } = await supabase
-      .from('waitlist')
-      .select('email')
-      .eq('status', 'approved');
+    const { results: deductions } = await db
+      .prepare(
+        `SELECT user_id, feature_used, credits_used, created_at FROM credit_transactions
+         WHERE status = 'settled' ORDER BY created_at DESC LIMIT 1000`
+      )
+      .all<{ user_id: string; feature_used: string; credits_used: number; created_at: string }>();
 
-    const approvedEmails = waitlistApproved?.map(w => w.email.toLowerCase()) || [];
-    
-    // Get user IDs from auth.users for approved emails
-    const { data: authUsers } = await supabase.auth.admin.listUsers();
-    const approvedUserIds = authUsers?.users
-      ?.filter((u: any) => u.email && approvedEmails.includes(u.email.toLowerCase()))
-      .map((u: any) => u.id) || [];
-
-    // Get profiles for approved users only
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('user_id, credits_balance, subscription_tier, created_at')
-      .in('user_id', approvedUserIds.length > 0 ? approvedUserIds : [''])
-      .order('credits_balance', { ascending: false });
-
-    // Get credit deduction events from events_ledger (only for approved users)
-    const { data: creditEvents } = await supabase
-      .from('events_ledger')
-      .select('user_id, event_type, date_key, created_at, metadata')
-      .eq('event_type', 'credit_deduction')
-      .in('user_id', approvedUserIds.length > 0 ? approvedUserIds : [''])
-      .order('created_at', { ascending: false })
-      .limit(1000);
-
-    // Group deductions by action type from metadata
     const byAction: Record<string, { count: number; credits: number }> = {};
-    creditEvents?.forEach(d => {
-      const action = d.metadata?.action || 'unknown';
-      const amount = d.metadata?.amount || 0;
-      if (!byAction[action]) {
-        byAction[action] = { count: 0, credits: 0 };
-      }
+    for (const d of deductions) {
+      const action = d.feature_used || 'unknown';
+      byAction[action] = byAction[action] ?? { count: 0, credits: 0 };
       byAction[action].count++;
-      byAction[action].credits += amount;
-    });
+      byAction[action].credits += d.credits_used || 0;
+    }
 
-    // User distribution
     const creditDistribution = {
-      zero: profiles?.filter(p => p.credits_balance === 0).length || 0,
-      low: profiles?.filter(p => p.credits_balance > 0 && p.credits_balance <= 100).length || 0,
-      medium: profiles?.filter(p => p.credits_balance > 100 && p.credits_balance <= 500).length || 0,
-      high: profiles?.filter(p => p.credits_balance > 500).length || 0,
+      zero: profiles.filter((p) => p.credits_balance === 0).length,
+      low: profiles.filter((p) => p.credits_balance > 0 && p.credits_balance <= 100).length,
+      medium: profiles.filter((p) => p.credits_balance > 100 && p.credits_balance <= 500).length,
+      high: profiles.filter((p) => p.credits_balance > 500).length,
     };
 
-    const totalCredits = profiles?.reduce((acc, p) => acc + (p.credits_balance || 0), 0) || 0;
-    const proUsers = profiles?.filter(p => p.subscription_tier === 'pro').length || 0;
-    const scholarUsers = profiles?.filter(p => p.subscription_tier === 'scholar').length || 0;
+    const totalCredits = profiles.reduce((acc, p) => acc + (p.credits_balance || 0), 0);
+    const proUsers = profiles.filter((p) => p.subscription_tier && p.subscription_tier !== 'free').length;
 
     return c.json({
       summary: {
         totalCreditsInCirculation: totalCredits,
-        totalUsers: profiles?.length || 0,
-        waitlistApproved: approvedEmails.length,
+        totalUsers: profiles.length,
         proUsers,
-        scholarUsers,
-        avgCreditsPerUser: profiles?.length ? Math.round(totalCredits / profiles.length) : 0,
+        avgCreditsPerUser: profiles.length ? Math.round(totalCredits / profiles.length) : 0,
       },
       distribution: creditDistribution,
       topActions: byAction,
-      recentDeductions: creditEvents?.slice(0, 20).map(d => ({
+      recentDeductions: deductions.slice(0, 20).map((d) => ({
         userId: d.user_id,
-        action: d.metadata?.action || 'unknown',
-        amount: d.metadata?.amount || 0,
+        action: d.feature_used || 'unknown',
+        amount: d.credits_used || 0,
         timestamp: d.created_at,
-      })) || [],
+      })),
     });
   } catch (error: any) {
     console.error('[Admin Credit Usage] Error:', error);
@@ -478,73 +348,54 @@ adminRoutes.get('/credit-usage', async (c) => {
   }
 });
 
-// GET /admin/user-cohorts - New vs returning user analysis
+// GET /admin/user-cohorts - New vs returning. "Returning" is tracking-bounded
+// (needs activity_events); "new" (signup week) is real full-history.
 adminRoutes.get('/user-cohorts', async (c) => {
   const authError = requireAdmin(c);
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
     const days = parseInt(c.req.query('days') || '30');
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-    const startKey = startDate.toISOString().split('T')[0];
+    const { results: users } = await db.prepare('SELECT id, createdAt FROM user').all<{ id: string; createdAt: string }>();
+    const { results: activity } = await db
+      .prepare('SELECT user_id, substr(created_at,1,10) as d FROM activity_events')
+      .all<{ user_id: string; d: string }>();
 
-    // Get all events in the period
-    const { data: events } = await supabase
-      .from('events_ledger')
-      .select('user_id, date_key')
-      .gte('date_key', startKey);
+    const activeDatesByUser: Record<string, Set<string>> = {};
+    for (const a of activity) {
+      activeDatesByUser[a.user_id] = activeDatesByUser[a.user_id] ?? new Set();
+      activeDatesByUser[a.user_id].add(a.d);
+    }
 
-    // Get first activity date for each user
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('user_id, created_at');
-
-    // Group users by their first activity week
-    const userFirstActive: Record<string, Set<string>> = {};
-    const userActiveDates: Record<string, Set<string>> = {};
-
-    events?.forEach(e => {
-      if (!userActiveDates[e.user_id]) {
-        userActiveDates[e.user_id] = new Set();
-      }
-      userActiveDates[e.user_id].add(e.date_key);
-    });
-
-    // Calculate cohorts (new users in each week)
-    const now = new Date();
     const cohorts: Record<string, { new: number; returning: number; total: number }> = {};
-
+    const now = Date.now();
     for (let i = 0; i < days; i += 7) {
-      const weekStart = new Date(now);
-      weekStart.setDate(weekStart.getDate() - days + i);
-      const weekKey = weekStart.toISOString().split('T')[0];
-      
-      const weekEnd = new Date(weekStart);
-      weekEnd.setDate(weekEnd.getDate() + 6);
-      const weekEndKey = weekEnd.toISOString().split('T')[0];
+      const weekStart = new Date(now - (days - i) * 24 * 60 * 60 * 1000);
+      const weekKey = weekStart.toISOString().slice(0, 10);
+      const weekEnd = new Date(weekStart.getTime() + 6 * 24 * 60 * 60 * 1000);
+      const weekEndKey = weekEnd.toISOString().slice(0, 10);
 
-      let newUsers = 0;
-      let returningUsers = 0;
+      const newInWeek = users.filter((u) => {
+        const signupDate = u.createdAt.slice(0, 10);
+        return signupDate >= weekKey && signupDate <= weekEndKey;
+      }).length;
 
-      events?.forEach(e => {
-        if (e.date_key >= weekKey && e.date_key <= weekEndKey) {
-          const firstActive = Array.from(userActiveDates[e.user_id] || []).sort()[0];
-          if (firstActive === e.date_key) {
-            newUsers++;
-          } else {
-            returningUsers++;
-          }
-        }
-      });
+      const returningInWeek = users.filter((u) => {
+        const dates = activeDatesByUser[u.id];
+        if (!dates) return false;
+        const signupDate = u.createdAt.slice(0, 10);
+        return signupDate < weekKey && [...dates].some((d) => d >= weekKey && d <= weekEndKey);
+      }).length;
 
-      cohorts[weekKey] = { new: newUsers, returning: returningUsers, total: newUsers + returningUsers };
+      cohorts[weekKey] = { new: newInWeek, returning: returningInWeek, total: newInWeek + returningInWeek };
     }
 
     return c.json({
-      period: { start: startKey, days },
+      period: { days },
+      trackingStartedAt: ACTIVITY_TRACKING_STARTED,
+      note: '"new" is real full signup history; "returning" only reflects activity since trackingStartedAt',
       cohorts: Object.entries(cohorts).map(([week, data]) => ({ week, ...data })),
     });
   } catch (error: any) {
@@ -553,45 +404,39 @@ adminRoutes.get('/user-cohorts', async (c) => {
   }
 });
 
-// GET /admin/errors - Error tracking
+// GET /admin/errors - Error tracking. Entirely tracking-bounded: no error
+// tracking existed anywhere before worker/src/services/activity.ts.
 adminRoutes.get('/errors', async (c) => {
   const authError = requireAdmin(c);
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
     const days = parseInt(c.req.query('days') || '7');
+    const startIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-    const startKey = startDate.toISOString().split('T')[0];
+    const { results: errors } = await db
+      .prepare(
+        `SELECT user_id, metadata, created_at FROM activity_events
+         WHERE event_type = 'error' AND created_at >= ? ORDER BY created_at DESC LIMIT 100`
+      )
+      .bind(startIso)
+      .all<{ user_id: string; metadata: string | null; created_at: string }>();
 
-    // Get error events
-    const { data: errors } = await supabase
-      .from('events_ledger')
-      .select('user_id, event_type, date_key, created_at, metadata')
-      .eq('event_type', 'error')
-      .gte('date_key', startKey)
-      .order('created_at', { ascending: false })
-      .limit(100);
-
-    // Group by error type
     const errorTypes: Record<string, number> = {};
-    errors?.forEach(e => {
-      const type = e.metadata?.error_type || 'unknown';
+    const parsed = errors.map((e) => {
+      const meta = e.metadata ? JSON.parse(e.metadata) : {};
+      const type = meta.error_type || 'unknown';
       errorTypes[type] = (errorTypes[type] || 0) + 1;
+      return { userId: e.user_id, type, message: meta.message || 'No message', timestamp: e.created_at };
     });
 
     return c.json({
-      period: { start: startKey, days },
-      totalErrors: errors?.length || 0,
+      period: { start: startIso.slice(0, 10), days },
+      trackingStartedAt: ACTIVITY_TRACKING_STARTED,
+      totalErrors: parsed.length,
       byType: errorTypes,
-      recentErrors: errors?.slice(0, 20).map(e => ({
-        userId: e.user_id,
-        type: e.metadata?.error_type || 'unknown',
-        message: e.metadata?.message || 'No message',
-        timestamp: e.created_at,
-      })) || [],
+      recentErrors: parsed.slice(0, 20),
     });
   } catch (error: any) {
     console.error('[Admin Errors] Error:', error);
@@ -599,96 +444,53 @@ adminRoutes.get('/errors', async (c) => {
   }
 });
 
-// GET /admin/funnel - Onboarding funnel analysis
+// GET /admin/funnel - Onboarding funnel. Each stage uses a real signal where
+// one exists; a stage with none is marked notTracked instead of guessed.
 adminRoutes.get('/funnel', async (c) => {
   const authError = requireAdmin(c);
   if (authError) return authError;
 
   try {
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
     const days = parseInt(c.req.query('days') || '30');
+    const startIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-    // Get waitlist stats for context
-    const { data: waitlist } = await supabase
-      .from('waitlist')
-      .select('status');
-    
-    const waitlistStats = {
-      total: waitlist?.length || 0,
-      approved: waitlist?.filter(w => w.status === 'approved').length || 0,
-    };
+    const waitlistRows = await db.prepare('SELECT status FROM waitlist').all<{ status: string }>();
+    const waitlistApproved = waitlistRows.results.filter((w) => w.status === 'approved').length;
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-    const startKey = startDate.toISOString().split('T')[0];
+    const { results: newUsers } = await db
+      .prepare('SELECT id FROM user WHERE createdAt >= ? LIMIT 500')
+      .bind(startIso)
+      .all<{ id: string }>();
+    const userIds = newUsers.map((u) => u.id);
+    const totalSignups = userIds.length;
 
-    // Get all profiles who signed up in the period
-    const { data: newUsers } = await supabase
-      .from('profiles')
-      .select('user_id, created_at')
-      .gte('created_at', startKey)
-      .limit(500);
-
-    const userIds = newUsers?.map(u => u.user_id) || [];
-
-    // If we have fewer profile users than approved waitlist, use waitlist as base
-    // Otherwise use profiles
-    const totalSignups = Math.min(userIds.length, waitlistStats.approved) || userIds.length;
-
-    if (userIds.length === 0) {
-      return c.json({
-        period: { start: startKey, days },
-        totalSignups,
-        waitlistApproved: waitlistStats.approved,
-        funnel: [],
-      });
+    if (totalSignups === 0) {
+      return c.json({ period: { start: startIso.slice(0, 10), days }, totalSignups: 0, waitlistApproved, funnel: [] });
     }
 
-    // Get their first week activity
-    const { data: events } = await supabase
-      .from('events_ledger')
-      .select('user_id, event_type')
-      .in('user_id', userIds)
-      .gte('date_key', startKey);
+    const { sql: inSql, binds: inBinds } = inClause(userIds);
+    const createdTask = await db.prepare(`SELECT COUNT(DISTINCT user_id) as n FROM tasks WHERE user_id IN ${inSql}`).bind(...inBinds).first<{ n: number }>();
+    const usedFocus = await db.prepare(`SELECT COUNT(DISTINCT user_id) as n FROM focus_sessions WHERE user_id IN ${inSql}`).bind(...inBinds).first<{ n: number }>();
+    const usedVoice = await db
+      .prepare(`SELECT COUNT(DISTINCT user_id) as n FROM activity_events WHERE user_id IN ${inSql} AND event_type = 'riva_command'`)
+      .bind(...inBinds)
+      .first<{ n: number }>();
 
-    // Count users at each funnel stage
-    const usersAtStage = {
-      signedUp: new Set<string>(),
-      createdTask: new Set<string>(),
-      usedFocus: new Set<string>(),
-      didCheckIn: new Set<string>(),
-      usedVoice: new Set<string>(),
-      returned: new Set<string>(),
-    };
-
-    const userFirstWeekEvents: Record<string, Set<string>> = {};
-
-    events?.forEach(e => {
-      if (!userFirstWeekEvents[e.user_id]) {
-        userFirstWeekEvents[e.user_id] = new Set();
-      }
-      userFirstWeekEvents[e.user_id].add(e.event_type);
-
-      usersAtStage.signedUp.add(e.user_id);
-      if (e.event_type === 'task_created') usersAtStage.createdTask.add(e.user_id);
-      if (e.event_type === 'focus_completed') usersAtStage.usedFocus.add(e.user_id);
-      if (e.event_type === 'check_in') usersAtStage.didCheckIn.add(e.user_id);
-      if (e.event_type === 'riva_command' || e.event_type === 'voice_command') usersAtStage.usedVoice.add(e.user_id);
-    });
-
-    const funnel = [
-      { stage: 'Sign Up', users: totalSignups, conversion: '100%' },
-      { stage: 'Created Task', users: usersAtStage.createdTask.size, conversion: totalSignups ? Math.round((usersAtStage.createdTask.size / totalSignups) * 100) + '%' : '0%' },
-      { stage: 'Used Focus Timer', users: usersAtStage.usedFocus.size, conversion: totalSignups ? Math.round((usersAtStage.usedFocus.size / totalSignups) * 100) + '%' : '0%' },
-      { stage: 'Did Check-In', users: usersAtStage.didCheckIn.size, conversion: totalSignups ? Math.round((usersAtStage.didCheckIn.size / totalSignups) * 100) + '%' : '0%' },
-      { stage: 'Used Voice AI', users: usersAtStage.usedVoice.size, conversion: totalSignups ? Math.round((usersAtStage.usedVoice.size / totalSignups) * 100) + '%' : '0%' },
-    ];
+    const pct = (n: number) => (totalSignups ? `${Math.round((n / totalSignups) * 100)}%` : '0%');
 
     return c.json({
-      period: { start: startKey, days },
+      period: { start: startIso.slice(0, 10), days },
       totalSignups,
-      waitlistApproved: waitlistStats.approved,
-      funnel,
+      waitlistApproved,
+      trackingStartedAt: ACTIVITY_TRACKING_STARTED,
+      funnel: [
+        { stage: 'Sign Up', users: totalSignups, conversion: '100%' },
+        { stage: 'Created Task', users: createdTask?.n ?? 0, conversion: pct(createdTask?.n ?? 0) },
+        { stage: 'Used Focus Timer', users: usedFocus?.n ?? 0, conversion: pct(usedFocus?.n ?? 0) },
+        { stage: 'Did Check-In', users: 0, conversion: 'not tracked', notTracked: true },
+        { stage: 'Used Voice AI', users: usedVoice?.n ?? 0, conversion: pct(usedVoice?.n ?? 0) },
+      ],
     });
   } catch (error: any) {
     console.error('[Admin Funnel] Error:', error);

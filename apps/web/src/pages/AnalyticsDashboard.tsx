@@ -5,24 +5,28 @@ import { Users, Activity, TrendingUp, Clock, CheckCircle, Brain, Moon, Sparkles,
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AdminDashboard as WaitlistAdmin } from './AdminDashboard';
+import { AdminUsersView } from './AdminUsersView';
+import { AdminModelConfigView } from './AdminModelConfigView';
 import { useAuthContext } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+// All 8 analytics endpoints below were migrated off Supabase this session
+// (worker/src/routes/admin.ts). `trackingStartedAt` on several responses
+// marks real, going-forward tracking that started then - not a longer
+// history than actually exists. See MIGRATION_PLAN.md.
 
 const ADMIN_API_URL = import.meta.env.VITE_WORKER_URL || 'https://rivly-api.ravenso-here.workers.dev';
 const ADMIN_EMAILS = ['gnvenkatapathiraju@gmail.com', 'ravenso.here@gmail.com'];
 
 interface AdminStats {
   timestamp: string;
+  trackingStartedAt: string;
   users: {
     total: number;
     dau: number;
     wau: number;
     mau: number;
-    dauYesterday: number;
-    dauGrowth: string;
-    retentionRate7Day: string;
     proUsers: number;
     waitlistApproved: number;
+    note: string;
   };
   engagement: {
     focusSessions: {
@@ -35,18 +39,6 @@ interface AdminStats {
       created: number;
       completed: number;
       completionRate: string;
-    };
-    checkIns: {
-      total: number;
-      usersWithCheckIn: number;
-    };
-    reflections: {
-      total: number;
-      usersWithReflection: number;
-    };
-    sleep: {
-      total: number;
-      usersWithSleep: number;
     };
   };
   credits: {
@@ -62,29 +54,30 @@ interface AdminStats {
 }
 
 interface TimelineData {
+  trackingStartedAt: string;
   timeline: Array<{
     date: string;
     activeUsers: number;
     totalEvents: number;
     focusSessions: number;
     tasksCreated: number;
-    reflections: number;
   }>;
 }
 
 interface FeatureAdoption {
-  totalActiveUsers: number;
+  totalUsers: number;
   features: {
     focusTimer: { users: number; adoption: string };
     tasks: { users: number; adoption: string };
-    checkIn: { users: number; adoption: string };
-    reflection: { users: number; adoption: string };
-    sleep: { users: number; adoption: string };
+    calendarEvents: { users: number; adoption: string };
+    parkedThoughts: { users: number; adoption: string };
+    googleCalendarConnected: { users: number; adoption: string };
   };
 }
 
 interface VoiceUsage {
   period: { start: string; days: number };
+  trackingStartedAt: string;
   summary: {
     totalCommands: number;
     uniqueUsers: number;
@@ -98,9 +91,7 @@ interface CreditUsage {
   summary: {
     totalCreditsInCirculation: number;
     totalUsers: number;
-    waitlistApproved: number;
     proUsers: number;
-    scholarUsers: number;
     avgCreditsPerUser: number;
   };
   distribution: {
@@ -113,9 +104,10 @@ interface CreditUsage {
 
 interface FunnelData {
   period: { start: string; days: number };
+  trackingStartedAt?: string;
   totalSignups: number;
   waitlistApproved: number;
-  funnel: Array<{ stage: string; users: number; conversion: string }>;
+  funnel: Array<{ stage: string; users: number; conversion: string; notTracked?: boolean }>;
 }
 
 export function AnalyticsDashboard() {
@@ -147,14 +139,14 @@ export function AnalyticsDashboard() {
 
     try {
       // Get the current session token
-      const { data: { session } } = await supabase.auth.getSession();
-      
-      if (!session?.access_token) {
+      const accessToken = localStorage.getItem('bearer_token');
+
+      if (!accessToken) {
         throw new Error('No active session');
       }
 
       const headers = {
-        'Authorization': `Bearer ${session.access_token}`,
+        'Authorization': `Bearer ${accessToken}`,
       };
 
       const [statsRes, timelineRes, adoptionRes, voiceRes, creditRes, funnelRes] = await Promise.all([
@@ -247,12 +239,14 @@ export function AnalyticsDashboard() {
               Refresh Data
             </Button>
           </div>
-          <TabsList className="grid w-full max-w-xl grid-cols-5">
+          <TabsList className="grid w-full max-w-3xl grid-cols-7">
             <TabsTrigger value="analytics">Analytics</TabsTrigger>
             <TabsTrigger value="voice">Voice AI</TabsTrigger>
             <TabsTrigger value="credits">Credits</TabsTrigger>
             <TabsTrigger value="funnel">Funnel</TabsTrigger>
             <TabsTrigger value="waitlist">Waitlist</TabsTrigger>
+            <TabsTrigger value="users">Users</TabsTrigger>
+            <TabsTrigger value="models">Models</TabsTrigger>
           </TabsList>
         </div>
       </div>
@@ -276,6 +270,14 @@ export function AnalyticsDashboard() {
       <TabsContent value="waitlist">
         <WaitlistAdmin />
       </TabsContent>
+
+      <TabsContent value="users" className="p-6">
+        <AdminUsersView />
+      </TabsContent>
+
+      <TabsContent value="models" className="p-6">
+        <AdminModelConfigView />
+      </TabsContent>
     </Tabs>
   );
 }
@@ -298,29 +300,23 @@ function AnalyticsView({ stats, timeline, adoption, loading }: {
     <div className="max-w-7xl mx-auto space-y-6">
       {/* Last Updated */}
       <p className="text-sm text-gray-600 dark:text-gray-400">
-        Last updated: {new Date(stats.timestamp).toLocaleString()}
+        Last updated: {new Date(stats.timestamp).toLocaleString()} · Activity tracking started{' '}
+        {new Date(stats.trackingStartedAt).toLocaleDateString()} ({stats.users.note})
       </p>
 
       {/* Key Metrics Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          title="Daily Active Users"
+          title="Active Users"
           value={stats.users.dau}
           subtitle={`WAU: ${stats.users.wau} | MAU: ${stats.users.mau}`}
           icon={<Users className="w-5 h-5" />}
-          trend={stats.users.dauGrowth}
         />
         <MetricCard
           title="Waitlist Approved"
           value={stats.users.waitlistApproved}
           subtitle={`${stats.users.total} total registered`}
           icon={<Users className="w-5 h-5" />}
-        />
-        <MetricCard
-          title="7-Day Retention"
-          value={stats.users.retentionRate7Day}
-          subtitle={`${stats.users.total} total users`}
-          icon={<TrendingUp className="w-5 h-5" />}
         />
         <MetricCard
           title="Focus Sessions (Week)"
@@ -368,17 +364,17 @@ function AnalyticsView({ stats, timeline, adoption, loading }: {
         <Card>
           <CardHeader>
             <CardTitle>Feature Adoption (7 Days)</CardTitle>
-            <CardDescription>{adoption.totalActiveUsers} active users</CardDescription>
+            <CardDescription>{adoption.totalUsers} total registered users</CardDescription>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={250}>
               <BarChart
                 data={[
-                  { name: 'Focus Timer', users: adoption.features.focusTimer.users, adoption: parseInt(adoption.features.focusTimer.adoption) },
-                  { name: 'Tasks', users: adoption.features.tasks.users, adoption: parseInt(adoption.features.tasks.adoption) },
-                  { name: 'Check-In', users: adoption.features.checkIn.users, adoption: parseInt(adoption.features.checkIn.adoption) },
-                  { name: 'Reflection', users: adoption.features.reflection.users, adoption: parseInt(adoption.features.reflection.adoption) },
-                  { name: 'Sleep Log', users: adoption.features.sleep.users, adoption: parseInt(adoption.features.sleep.adoption) },
+                  { name: 'Focus Timer', users: adoption.features.focusTimer.users },
+                  { name: 'Tasks', users: adoption.features.tasks.users },
+                  { name: 'Calendar', users: adoption.features.calendarEvents.users },
+                  { name: 'Parked Thoughts', users: adoption.features.parkedThoughts.users },
+                  { name: 'Google Cal', users: adoption.features.googleCalendarConnected.users },
                 ]}
                 margin={{ top: 5, right: 5, left: -20, bottom: 0 }}
               >
@@ -403,8 +399,8 @@ function AnalyticsView({ stats, timeline, adoption, loading }: {
                 <span className="font-semibold">{adoption.features.tasks.adoption} adoption</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-600">Check-In/Mood:</span>
-                <span className="font-semibold">{adoption.features.checkIn.adoption} adoption</span>
+                <span className="text-gray-600">Google Calendar:</span>
+                <span className="font-semibold">{adoption.features.googleCalendarConnected.adoption} adoption</span>
               </div>
             </div>
           </CardContent>
@@ -414,7 +410,7 @@ function AnalyticsView({ stats, timeline, adoption, loading }: {
         <Card>
           <CardHeader>
             <CardTitle>Engagement Breakdown</CardTitle>
-            <CardDescription>Weekly activity summary</CardDescription>
+            <CardDescription>Weekly activity summary (real, full history)</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <EngagementRow
@@ -430,22 +426,10 @@ function AnalyticsView({ stats, timeline, adoption, loading }: {
               subtitle={`${stats.engagement.tasks.completionRate} completion rate`}
             />
             <EngagementRow
-              icon={<Brain className="w-5 h-5 text-blue-600" />}
-              label="Check-Ins"
-              value={`${stats.engagement.checkIns.total} logs`}
-              subtitle={`${stats.engagement.checkIns.usersWithCheckIn} users tracking mood/energy`}
-            />
-            <EngagementRow
-              icon={<Sparkles className="w-5 h-5 text-amber-600" />}
-              label="Reflections"
-              value={`${stats.engagement.reflections.total} entries`}
-              subtitle={`${stats.engagement.reflections.usersWithReflection} users journaling`}
-            />
-            <EngagementRow
-              icon={<Moon className="w-5 h-5 text-indigo-600" />}
-              label="Sleep Logs"
-              value={`${stats.engagement.sleep.total} entries`}
-              subtitle={`${stats.engagement.sleep.usersWithSleep} users tracking sleep`}
+              icon={<Users className="w-5 h-5 text-blue-600" />}
+              label="Parked Thoughts"
+              value={`${adoption.features.parkedThoughts.users} users`}
+              subtitle="Captured a thought via the parking feature"
             />
           </CardContent>
         </Card>
@@ -461,20 +445,13 @@ function AnalyticsView({ stats, timeline, adoption, loading }: {
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <p>
-            <strong>DAU Growth:</strong> {stats.users.dauGrowth} from yesterday (
-            {stats.users.dauYesterday} → {stats.users.dau} users)
-          </p>
-          <p>
             <strong>Engagement Rate:</strong>{' '}
             {Math.round((stats.users.wau / Math.max(1, stats.users.total)) * 100)}% of total users active weekly
+            (since tracking started)
           </p>
           <p>
-            <strong>Focus Adoption:</strong> {adoption.features.focusTimer.adoption} of active users use timer (
+            <strong>Focus Adoption:</strong> {adoption.features.focusTimer.adoption} of registered users use the timer (
             {adoption.features.focusTimer.users} users)
-          </p>
-          <p>
-            <strong>Reflection Adoption:</strong> {adoption.features.reflection.adoption} using journaling (
-            {adoption.features.reflection.users} users)
           </p>
         </CardContent>
       </Card>
@@ -671,7 +648,7 @@ function CreditsView({ creditUsage, stats, loading }: { creditUsage: CreditUsage
                 <Users className="w-5 h-5 text-purple-600" />
               </div>
             </div>
-            <div className="text-2xl font-bold text-gray-900 dark:text-white">{creditUsage.summary.waitlistApproved}</div>
+            <div className="text-2xl font-bold text-gray-900 dark:text-white">{stats?.users.waitlistApproved ?? '—'}</div>
             <div className="text-sm text-gray-600 dark:text-gray-400">Approved Waitlist</div>
           </CardContent>
         </Card>

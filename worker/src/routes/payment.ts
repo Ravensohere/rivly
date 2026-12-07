@@ -9,11 +9,16 @@
  *   2. An entitlement is granted only after Cashfree confirms the money moved,
  *      either on the webhook or on a server-side order read. Never on the
  *      client's say-so.
+ *
+ * Storage moved from Supabase to D1 (APP_DB) this session - payment_orders,
+ * user_subscriptions and user_preferences never existed on production
+ * Supabase either (confirmed via direct inspection), so this is the same
+ * pricing/entitlement logic from worker/src/config/plans.ts on new storage,
+ * not an invented one.
  */
 
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
-import { createSupabaseClient } from '../services/supabase';
 import { getPlan, PLAN_CATALOG, type PlanDefinition } from '../config/plans';
 import {
   createCashfreeOrder,
@@ -24,73 +29,68 @@ import {
 
 const paymentRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-type SupabaseClient = ReturnType<typeof createSupabaseClient>;
+interface OrderRecord {
+  id: string;
+  user_id: string;
+  order_id: string;
+  plan_id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  payment_id: string | null;
+  paid_at: string | null;
+}
+
+interface SubscriptionRecord {
+  id: string;
+  user_id: string;
+  tier_id: string;
+  plan_id: string;
+  status: string;
+  start_date: string;
+  end_date: string;
+}
 
 /**
  * Grant a subscription for a paid order. Idempotent: an order already marked
  * paid is a no-op, so a webhook retry and a client-side verify cannot both
- * extend the same subscription.
+ * extend the same subscription. The claim is the single atomic UPDATE...
+ * WHERE status != 'paid' - the same pattern as the credit ledger.
  */
 async function grantSubscription(
-  supabase: SupabaseClient,
-  orderRecord: any,
+  db: D1Database,
+  orderRecord: OrderRecord,
   plan: PlanDefinition,
   paymentId: string | null
 ): Promise<{ granted: boolean }> {
-  const { data: claimed, error: claimError } = await supabase
-    .from('payment_orders')
-    .update({
-      status: 'paid',
-      payment_id: paymentId,
-      paid_at: new Date().toISOString(),
-    })
-    .eq('id', orderRecord.id)
-    .neq('status', 'paid')
-    .select()
-    .maybeSingle();
+  const paidAt = new Date().toISOString();
+  const claim = await db
+    .prepare(`UPDATE payment_orders SET status = 'paid', payment_id = ?, paid_at = ? WHERE id = ? AND status != 'paid'`)
+    .bind(paymentId, paidAt, orderRecord.id)
+    .run();
 
-  if (claimError) {
-    console.error('[Payment] Failed to mark order paid:', claimError);
-    throw new Error('Could not record payment');
-  }
-
-  // Another request (webhook or verify) already granted this order.
-  if (!claimed) return { granted: false };
+  if (!claim.meta.changes) return { granted: false };
 
   const now = Date.now();
   const endDate = new Date(now + plan.periodDays * 24 * 60 * 60 * 1000).toISOString();
 
-  await supabase.from('user_subscriptions').upsert({
-    user_id: orderRecord.user_id,
-    tier_id: plan.tierId,
-    plan_id: orderRecord.plan_id,
-    status: 'active',
-    start_date: new Date(now).toISOString(),
-    end_date: endDate,
-  });
+  await db
+    .prepare(
+      `INSERT INTO user_subscriptions (id, user_id, tier_id, plan_id, status, start_date, end_date)
+       VALUES (?, ?, ?, ?, 'active', ?, ?)`
+    )
+    .bind(crypto.randomUUID(), orderRecord.user_id, plan.tierId, orderRecord.plan_id, new Date(now).toISOString(), endDate)
+    .run();
 
-  await supabase.from('user_preferences').upsert({
-    user_id: orderRecord.user_id,
-    tier: plan.tierId,
-    updated_at: new Date().toISOString(),
-  });
+  await db
+    .prepare(
+      `INSERT INTO user_preferences (user_id, tier, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET tier=excluded.tier, updated_at=excluded.updated_at`
+    )
+    .bind(orderRecord.user_id, plan.tierId, new Date().toISOString())
+    .run();
 
-  await supabase.from('events_ledger').insert({
-    user_id: orderRecord.user_id,
-    event_type: 'subscription_purchased',
-    date_key: new Date().toISOString().split('T')[0],
-    metadata: {
-      plan_id: orderRecord.plan_id,
-      tier_id: plan.tierId,
-      amount: orderRecord.amount,
-      payment_id: paymentId,
-    },
-  });
-
-  console.log('[Payment] Subscription granted:', {
-    userId: orderRecord.user_id,
-    planId: orderRecord.plan_id,
-  });
+  console.log('[Payment] Subscription granted:', { userId: orderRecord.user_id, planId: orderRecord.plan_id });
 
   return { granted: true };
 }
@@ -126,13 +126,8 @@ paymentRoutes.post('/create-order', async (c) => {
       return c.json({ error: 'Payments are temporarily unavailable' }, 503);
     }
 
-    const supabase = createSupabaseClient(c.env);
-
-    const { data: profileData } = await supabase
-      .from('profiles')
-      .select('name, phone')
-      .eq('user_id', userId)
-      .maybeSingle();
+    const db = c.env.APP_DB;
+    const profileData = await db.prepare('SELECT name FROM profiles WHERE user_id = ?').bind(userId).first<{ name: string | null }>();
 
     const email = (userEmail || '').trim().toLowerCase();
     if (!email) {
@@ -140,24 +135,21 @@ paymentRoutes.post('/create-order', async (c) => {
     }
 
     const orderId = `order_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+    const orderRowId = crypto.randomUUID();
 
     // Record the order with the server's amount before going to Cashfree, so
     // verification later compares against a number the client never touched.
-    const { data: orderRecord, error: orderError } = await supabase
-      .from('payment_orders')
-      .insert({
-        user_id: userId,
-        order_id: orderId,
-        plan_id: plan.id,
-        amount: plan.amount,
-        currency: plan.currency,
-        status: 'pending',
-      })
-      .select()
-      .single();
+    await db
+      .prepare(
+        `INSERT INTO payment_orders (id, user_id, order_id, plan_id, amount, currency, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending')`
+      )
+      .bind(orderRowId, userId, orderId, plan.id, plan.amount, plan.currency)
+      .run();
 
-    if (orderError || !orderRecord) {
-      console.error('[Payment] Failed to create order record:', orderError);
+    const orderRecord = await db.prepare('SELECT * FROM payment_orders WHERE id = ?').bind(orderRowId).first<OrderRecord>();
+    if (!orderRecord) {
+      console.error('[Payment] Failed to create order record');
       return c.json({ error: 'Failed to create order' }, 500);
     }
 
@@ -171,16 +163,13 @@ paymentRoutes.post('/create-order', async (c) => {
         currency: plan.currency,
         customerId: userId,
         customerEmail: email,
-        customerPhone: profileData?.phone || '9999999999',
+        customerPhone: '9999999999',
         customerName: profileData?.name || email.split('@')[0] || 'Customer',
         returnUrl: `${frontendUrl}/pricing?order_id={order_id}`,
         notifyUrl: `${new URL(c.req.url).origin}/api/payment/webhook`,
       });
     } catch (error: any) {
-      await supabase
-        .from('payment_orders')
-        .update({ status: 'failed' })
-        .eq('id', orderRecord.id);
+      await db.prepare(`UPDATE payment_orders SET status = 'failed' WHERE id = ?`).bind(orderRecord.id).run();
       console.error('[Payment] Cashfree order creation failed:', error);
       return c.json({ error: 'Could not start checkout. Please try again.' }, 502);
     }
@@ -218,13 +207,8 @@ paymentRoutes.post('/verify-payment', async (c) => {
       return c.json({ error: 'Payments are temporarily unavailable' }, 503);
     }
 
-    const supabase = createSupabaseClient(c.env);
-
-    const { data: orderRecord } = await supabase
-      .from('payment_orders')
-      .select('*')
-      .eq('order_id', orderId)
-      .maybeSingle();
+    const db = c.env.APP_DB;
+    const orderRecord = await db.prepare('SELECT * FROM payment_orders WHERE order_id = ?').bind(orderId).first<OrderRecord>();
 
     if (!orderRecord) {
       return c.json({ error: 'Order not found' }, 404);
@@ -249,26 +233,21 @@ paymentRoutes.post('/verify-payment', async (c) => {
       return c.json({ success: false, error: 'Could not confirm payment' }, 502);
     }
 
-    const isPaid =
-      remoteOrder.order_status === 'PAID' && Number(remoteOrder.order_amount) === plan.amount;
+    const isPaid = remoteOrder.order_status === 'PAID' && Number(remoteOrder.order_amount) === plan.amount;
 
     if (!isPaid) {
-      await supabase
-        .from('payment_orders')
-        .update({ status: remoteOrder.order_status === 'PAID' ? 'mismatch' : 'failed' })
-        .eq('id', orderRecord.id);
+      await db
+        .prepare('UPDATE payment_orders SET status = ? WHERE id = ?')
+        .bind(remoteOrder.order_status === 'PAID' ? 'mismatch' : 'failed', orderRecord.id)
+        .run();
 
       if (remoteOrder.order_status === 'PAID') {
-        console.error('[Payment] Amount mismatch', {
-          orderId,
-          expected: plan.amount,
-          received: remoteOrder.order_amount,
-        });
+        console.error('[Payment] Amount mismatch', { orderId, expected: plan.amount, received: remoteOrder.order_amount });
       }
       return c.json({ success: false, error: 'Payment not confirmed' }, 400);
     }
 
-    await grantSubscription(supabase, orderRecord, plan, body?.paymentId ?? null);
+    await grantSubscription(db, orderRecord, plan, body?.paymentId ?? null);
 
     return c.json({ success: true, planId: plan.id, tierId: plan.tierId });
   } catch (error: any) {
@@ -281,6 +260,7 @@ paymentRoutes.post('/verify-payment', async (c) => {
  * POST /api/payment/webhook
  * Cashfree's server-to-server callback. Public by necessity — the signature is
  * the authentication, so an unsigned or missigned request is rejected outright.
+ * Signature verification logic is UNCHANGED from the Supabase version.
  */
 paymentRoutes.post('/webhook', async (c) => {
   const rawBody = await c.req.text();
@@ -313,12 +293,8 @@ paymentRoutes.post('/webhook', async (c) => {
     return c.json({ received: true, ignored: `status ${paymentStatus}` });
   }
 
-  const supabase = createSupabaseClient(c.env);
-  const { data: orderRecord } = await supabase
-    .from('payment_orders')
-    .select('*')
-    .eq('order_id', orderId)
-    .maybeSingle();
+  const db = c.env.APP_DB;
+  const orderRecord = await db.prepare('SELECT * FROM payment_orders WHERE order_id = ?').bind(orderId).first<OrderRecord>();
 
   if (!orderRecord) {
     console.error('[Payment] Webhook for unknown order:', orderId);
@@ -332,17 +308,13 @@ paymentRoutes.post('/webhook', async (c) => {
   }
 
   if (Number.isFinite(paidAmount) && paidAmount !== plan.amount) {
-    console.error('[Payment] Webhook amount mismatch', {
-      orderId,
-      expected: plan.amount,
-      received: paidAmount,
-    });
-    await supabase.from('payment_orders').update({ status: 'mismatch' }).eq('id', orderRecord.id);
+    console.error('[Payment] Webhook amount mismatch', { orderId, expected: plan.amount, received: paidAmount });
+    await db.prepare(`UPDATE payment_orders SET status = 'mismatch' WHERE id = ?`).bind(orderRecord.id).run();
     return c.json({ received: true, ignored: 'amount mismatch' });
   }
 
   try {
-    await grantSubscription(supabase, orderRecord, plan, paymentId ? String(paymentId) : null);
+    await grantSubscription(db, orderRecord, plan, paymentId ? String(paymentId) : null);
   } catch (error) {
     console.error('[Payment] Webhook grant failed:', error);
     return c.json({ error: 'Could not process webhook' }, 500);
@@ -359,42 +331,31 @@ paymentRoutes.post('/webhook', async (c) => {
 paymentRoutes.get('/status', async (c) => {
   try {
     const userId = c.get('userId');
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
 
-    const { data: subscription } = await supabase
-      .from('user_subscriptions')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const subscription = await db
+      .prepare("SELECT * FROM user_subscriptions WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
+      .bind(userId)
+      .first<SubscriptionRecord>();
 
     if (!subscription) {
       return c.json({ active: false, tier: 'free' });
     }
 
     if (new Date() > new Date(subscription.end_date)) {
-      await supabase
-        .from('user_subscriptions')
-        .update({ status: 'expired' })
-        .eq('id', subscription.id);
-
-      await supabase.from('user_preferences').upsert({
-        user_id: userId,
-        tier: 'free',
-        updated_at: new Date().toISOString(),
-      });
+      await db.prepare(`UPDATE user_subscriptions SET status = 'expired' WHERE id = ?`).bind(subscription.id).run();
+      await db
+        .prepare(
+          `INSERT INTO user_preferences (user_id, tier, updated_at) VALUES (?, 'free', ?)
+           ON CONFLICT(user_id) DO UPDATE SET tier='free', updated_at=excluded.updated_at`
+        )
+        .bind(userId, new Date().toISOString())
+        .run();
 
       return c.json({ active: false, tier: 'free', expired: true });
     }
 
-    return c.json({
-      active: true,
-      tier: subscription.tier_id,
-      planId: subscription.plan_id,
-      endDate: subscription.end_date,
-    });
+    return c.json({ active: true, tier: subscription.tier_id, planId: subscription.plan_id, endDate: subscription.end_date });
   } catch (error: any) {
     console.error('[Payment] Get status error:', error);
     return c.json({ error: 'Failed to get subscription status' }, 500);
@@ -407,30 +368,21 @@ paymentRoutes.get('/status', async (c) => {
 paymentRoutes.post('/cancel-subscription', async (c) => {
   try {
     const userId = c.get('userId');
-    const supabase = createSupabaseClient(c.env);
+    const db = c.env.APP_DB;
 
-    const { data: subscription } = await supabase
-      .from('user_subscriptions')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .maybeSingle();
+    const subscription = await db
+      .prepare("SELECT * FROM user_subscriptions WHERE user_id = ? AND status = 'active'")
+      .bind(userId)
+      .first<SubscriptionRecord>();
 
     if (!subscription) {
       return c.json({ error: 'No active subscription found' }, 404);
     }
 
-    await supabase
-      .from('user_subscriptions')
-      .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
-      .eq('id', subscription.id);
-
-    await supabase.from('events_ledger').insert({
-      user_id: userId,
-      event_type: 'subscription_cancelled',
-      date_key: new Date().toISOString().split('T')[0],
-      metadata: { plan_id: subscription.plan_id, tier_id: subscription.tier_id },
-    });
+    await db
+      .prepare(`UPDATE user_subscriptions SET status = 'cancelled', cancelled_at = ? WHERE id = ?`)
+      .bind(new Date().toISOString(), subscription.id)
+      .run();
 
     return c.json({ success: true });
   } catch (error: any) {

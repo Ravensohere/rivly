@@ -19,6 +19,32 @@ export const PUBLIC_ENDPOINTS = [
   // Cashfree's server-to-server callback. Authenticated by HMAC signature
   // inside the handler, not by a bearer token.
   '/api/payment/webhook',
+  // Better Auth's own handler (sign-in, sign-up, OAuth callback, session refresh).
+  // It does its own credential verification internally.
+  '/api/auth',
+  // The original Supabase edge function (send-feedback) had no auth check
+  // either - feedback could come from a guest. Preserved exactly.
+  '/api/feedback',
+] as const;
+
+/**
+ * Authenticated routes that additionally require waitlist approval (checked
+ * in authMiddleware, not the frontend — see MERGE_LOG.md, 2026-12-03). Admins
+ * bypass this check. Anything NOT listed here — auth, waitlist, health,
+ * payment webhook, admin (gated separately by requireAdmin) — stays reachable
+ * by an authenticated-but-not-yet-approved user, matching the product's
+ * existing intent: you can sign in and check your status before approval.
+ */
+export const APPROVAL_REQUIRED_PREFIXES = [
+  '/api/tasks',
+  '/api/focus',
+  '/api/riva',
+  '/api/insights',
+  '/api/inbox',
+  '/api/data',
+  '/api/pair',
+  '/api/orb-guide',
+  '/api/google-oauth',
 ] as const;
 
 /** Origins allowed to call the API from a browser. */
@@ -56,6 +82,11 @@ export function buildCorsConfig(frontendUrl?: string) {
     origin: (origin: string) => (allowed.has(origin) ? origin : null),
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowHeaders: ['Content-Type', 'Authorization'],
+    // Better Auth's bearer plugin returns the session token in this response
+    // header on sign-in/sign-up (see worker/src/auth/index.ts) - without
+    // exposing it, the browser receives it but JS can't read it cross-origin,
+    // and the frontend's auth client would silently never capture a token.
+    exposeHeaders: ['set-auth-token'],
     maxAge: 86400,
   };
 }
@@ -94,6 +125,18 @@ export const MODEL_FOR_TASK = {
   insights: AI_MODELS.quality,        // pattern analysis — reasoning quality matters
   learning_path: AI_MODELS.quality,   // user pays 60 credits — quality IS the product
 } as const;
+
+/** Every model this deployment can actually route a task to - the admin
+ * model-config UI may only choose from this list, never an arbitrary string. */
+export const AVAILABLE_MODELS: readonly string[] = Object.values(AI_MODELS);
+
+/**
+ * When real, going-forward activity/voice/error tracking started
+ * (worker/migrations_app/0006_activity_events.sql). Admin analytics that
+ * depend on this table report this date explicitly rather than imply a
+ * longer history exists.
+ */
+export const ACTIVITY_TRACKING_STARTED = '2026-12-03T00:00:00.000Z';
 
 /**
  * Explicit, server-controlled credit price per feature. `null` means

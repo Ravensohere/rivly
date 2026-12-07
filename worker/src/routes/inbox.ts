@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { Bindings, Variables } from '../types';
-import { createSupabaseClient } from '../services/supabase';
 import {
   scanInboxForUser,
   mapSuggestionToTask,
@@ -26,40 +25,84 @@ import {
 
 const inboxRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
+interface ConnectionRow {
+  access_token: string | null;
+  refresh_token: string | null;
+  expires_at: string | null;
+  scope: string | null;
+}
+interface ScanStateRow {
+  last_scanned_at: string | null;
+  enabled: number;
+  categories: string | null;
+}
+
 export function buildScanDeps(env: Bindings, userId: string): ScanDeps {
-  const supabase = createSupabaseClient(env);
+  const db = env.APP_DB;
   return {
     getConnection: async () => {
-      const { data } = await supabase
-        .from('google_calendar_connections')
-        .select('access_token, refresh_token, expires_at, scope')
-        .eq('user_id', userId)
-        .maybeSingle();
-      return data || null;
+      const row = await db
+        .prepare('SELECT access_token, refresh_token, expires_at, scope FROM google_calendar_connections WHERE user_id = ?')
+        .bind(userId)
+        .first<ConnectionRow>();
+      return row || null;
     },
     getScanState: async () => {
-      const { data, error } = await supabase
-        .from('inbox_scan_state')
-        .select('last_scanned_at, enabled, categories')
-        .eq('user_id', userId)
-        .maybeSingle();
-      // A schema drift here (e.g. migration not applied) would otherwise look
-      // identical to "user never enabled it" and silently disable the feature.
-      if (error) console.error('[inbox] scan state read failed:', error.message);
-      return data || { last_scanned_at: null, enabled: false, categories: null };
+      const row = await db
+        .prepare('SELECT last_scanned_at, enabled, categories FROM inbox_scan_state WHERE user_id = ?')
+        .bind(userId)
+        .first<ScanStateRow>();
+      if (!row) return { last_scanned_at: null, enabled: false, categories: null };
+      return {
+        last_scanned_at: row.last_scanned_at,
+        enabled: !!row.enabled,
+        categories: row.categories ? JSON.parse(row.categories) : null,
+      };
     },
-    getFreshToken: (conn) => getFreshAccessToken(env, conn),
+    getFreshToken: (conn) => getFreshAccessToken(env, conn as any),
     fetchGmail: (t, cats) => fetchGmailCandidates(t, cats),
     fetchCalendar: (t) => fetchCalendarCandidates(t),
     extract: (items, cats) => extractSuggestions(env.GROQ_API_KEY, items, cats),
     upsertSuggestions: async (rows: SuggestionRow[]) => {
-      await supabase.from('task_suggestions').upsert(rows, { onConflict: 'user_id,source_ref', ignoreDuplicates: true });
+      for (const row of rows) {
+        await db
+          .prepare(
+            `INSERT INTO task_suggestions (id, user_id, source, source_ref, title, category, due_at, amount, snippet, sender, confidence, meeting_url, starts_at, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+             ON CONFLICT(user_id, source_ref) DO NOTHING`
+          )
+          .bind(
+            row.id || crypto.randomUUID(),
+            row.user_id,
+            row.source,
+            row.source_ref,
+            row.title,
+            row.category,
+            row.due_at,
+            row.amount,
+            row.snippet,
+            row.sender,
+            row.confidence,
+            row.meeting_url,
+            row.starts_at
+          )
+          .run();
+      }
     },
     saveTokens: async (uid, accessToken, expiresAt) => {
-      await supabase.from('google_calendar_connections').update({ access_token: accessToken, expires_at: expiresAt, updated_at: new Date().toISOString() }).eq('user_id', uid);
+      await db
+        .prepare('UPDATE google_calendar_connections SET access_token = ?, expires_at = ? WHERE user_id = ?')
+        .bind(accessToken, expiresAt, uid)
+        .run();
     },
     setLastScanned: async (uid, iso) => {
-      await supabase.from('inbox_scan_state').upsert({ user_id: uid, last_scanned_at: iso }, { onConflict: 'user_id' });
+      await db
+        .prepare(
+          `INSERT INTO inbox_scan_state (user_id, last_scanned_at) VALUES (?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET last_scanned_at = excluded.last_scanned_at`
+        )
+        .bind(uid, iso)
+        .run();
     },
     now: () => new Date(),
   };
@@ -67,29 +110,19 @@ export function buildScanDeps(env: Bindings, userId: string): ScanDeps {
 
 inboxRoutes.get('/status', async (c) => {
   const userId = c.get('userId');
-  const supabase = createSupabaseClient(c.env);
-  const { data: conn } = await supabase
-    .from('google_calendar_connections')
-    .select('scope')
-    .eq('user_id', userId)
-    .maybeSingle();
-  const { data: state, error: stateErr } = await supabase
-    .from('inbox_scan_state')
-    .select('enabled, categories, last_scanned_at')
-    .eq('user_id', userId)
-    .maybeSingle();
-  if (stateErr) console.error('[inbox] status read failed:', stateErr.message);
+  const conn = await c.env.APP_DB.prepare('SELECT scope FROM google_calendar_connections WHERE user_id = ?')
+    .bind(userId)
+    .first<{ scope: string | null }>();
+  const state = await c.env.APP_DB.prepare('SELECT enabled, categories, last_scanned_at FROM inbox_scan_state WHERE user_id = ?')
+    .bind(userId)
+    .first<ScanStateRow>();
+
   return c.json({
     connected: !!conn,
-    /**
-     * Gmail is an optional upgrade now, not a broken connection. A Calendar-only
-     * user is fully working, so `needsReconnect` must stay false for them —
-     * otherwise the UI nags them to fix something that isn't wrong.
-     */
     gmailConnected: !!conn && hasGmailScope(conn.scope),
     needsReconnect: false,
     enabled: !!state?.enabled,
-    categories: state ? sanitizeCategories(state.categories) : DEFAULT_INBOX_CATEGORIES,
+    categories: state?.categories ? sanitizeCategories(JSON.parse(state.categories)) : DEFAULT_INBOX_CATEGORIES,
     availableCategories: INBOX_CATEGORIES,
     lastScannedAt: state?.last_scanned_at ?? null,
   });
@@ -110,40 +143,37 @@ inboxRoutes.post('/settings', async (c) => {
     return c.json({ error: 'Provide enabled and/or categories' }, 400);
   }
 
-  const patch: Record<string, unknown> = { user_id: userId };
-
-  if (hasEnabled) {
-    if (typeof body.enabled !== 'boolean') {
-      return c.json({ error: 'enabled must be a boolean' }, 400);
-    }
-    patch.enabled = body.enabled;
+  if (hasEnabled && typeof body.enabled !== 'boolean') {
+    return c.json({ error: 'enabled must be a boolean' }, 400);
   }
 
+  let categoriesJson: string | null = null;
   if (hasCategories) {
     if (!Array.isArray(body.categories) || !body.categories.every(isInboxCategory)) {
-      return c.json(
-        { error: `categories must be an array of: ${INBOX_CATEGORIES.join(', ')}` },
-        400
-      );
+      return c.json({ error: `categories must be an array of: ${INBOX_CATEGORIES.join(', ')}` }, 400);
     }
-    // Deduplicate but keep the user's empty choice meaningful: an empty list
-    // means "surface nothing", which sanitizeCategories would override, so we
-    // reject it rather than silently restoring defaults.
     const unique = [...new Set(body.categories as string[])];
     if (unique.length === 0) {
       return c.json({ error: 'Select at least one category' }, 400);
     }
-    patch.categories = unique;
+    categoriesJson = JSON.stringify(unique);
   }
 
-  const supabase = createSupabaseClient(c.env);
-  const { data, error } = await supabase
-    .from('inbox_scan_state')
-    .upsert(patch, { onConflict: 'user_id' })
-    .select('enabled, categories')
-    .single();
-  if (error) return c.json({ error: error.message }, 500);
-  return c.json({ enabled: !!data?.enabled, categories: sanitizeCategories(data?.categories) });
+  const existing = await c.env.APP_DB.prepare('SELECT enabled, categories FROM inbox_scan_state WHERE user_id = ?')
+    .bind(userId)
+    .first<ScanStateRow>();
+
+  const enabled = hasEnabled ? body.enabled : !!existing?.enabled;
+  const categories = categoriesJson ?? existing?.categories ?? null;
+
+  await c.env.APP_DB.prepare(
+    `INSERT INTO inbox_scan_state (user_id, enabled, categories) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, categories=excluded.categories`
+  )
+    .bind(userId, enabled ? 1 : 0, categories)
+    .run();
+
+  return c.json({ enabled: !!enabled, categories: sanitizeCategories(categories ? JSON.parse(categories) : null) });
 });
 
 inboxRoutes.post('/scan', async (c) => {
@@ -153,8 +183,6 @@ inboxRoutes.post('/scan', async (c) => {
     return c.json(result);
   } catch (e: any) {
     console.error('[inbox] scan failed:', e);
-    // Soft fail: leave last_scanned_at unchanged so next open retries.
-    // Don't leak internal error detail to the client.
     return c.json({
       status: 'token_failed',
       suggestionsAdded: 0,
@@ -165,29 +193,25 @@ inboxRoutes.post('/scan', async (c) => {
 
 inboxRoutes.get('/suggestions', async (c) => {
   const userId = c.get('userId');
-  const supabase = createSupabaseClient(c.env);
-  const { data, error } = await supabase
-    .from('task_suggestions')
-    .select('*')
-    .eq('user_id', userId)
-    .eq('status', 'pending')
-    .order('due_at', { ascending: true, nullsFirst: false });
-  if (error) return c.json({ error: error.message }, 500);
-  return c.json({ suggestions: data || [] });
+  const { results } = await c.env.APP_DB.prepare(
+    "SELECT * FROM task_suggestions WHERE user_id = ? AND status = 'pending' ORDER BY due_at IS NULL, due_at ASC"
+  )
+    .bind(userId)
+    .all();
+  return c.json({ suggestions: results });
 });
 
 inboxRoutes.get('/sent', async (c) => {
   const userId = c.get('userId');
   try {
-    const supabase = createSupabaseClient(c.env);
-    const { data: conn } = await supabase
-      .from('google_calendar_connections')
-      .select('access_token, refresh_token, expires_at, scope')
-      .eq('user_id', userId)
-      .maybeSingle();
+    const conn = await c.env.APP_DB.prepare(
+      'SELECT access_token, refresh_token, expires_at, scope FROM google_calendar_connections WHERE user_id = ?'
+    )
+      .bind(userId)
+      .first<ConnectionRow>();
     if (!conn) return c.json({ sent: [], connected: false, gmailConnected: false });
     if (!hasGmailScope(conn.scope)) return c.json({ sent: [], connected: true, gmailConnected: false });
-    const fresh = await getFreshAccessToken(c.env, conn);
+    const fresh = await getFreshAccessToken(c.env, conn as any);
     if (!fresh) return c.json({ sent: [], connected: true, gmailConnected: true });
     const messages = await fetchGmailSent(fresh.accessToken);
     return c.json({ sent: messages.map(normalizeSentMessage), connected: true, gmailConnected: true });
@@ -200,25 +224,31 @@ inboxRoutes.get('/sent', async (c) => {
 inboxRoutes.post('/suggestions/:id/accept', async (c) => {
   const userId = c.get('userId');
   const id = c.req.param('id');
-  const supabase = createSupabaseClient(c.env);
 
-  const { data: suggestion, error: selErr } = await supabase
-    .from('task_suggestions')
-    .select('*')
-    .eq('id', id)
-    .eq('user_id', userId)
-    .single();
-  if (selErr || !suggestion) return c.json({ error: 'Suggestion not found' }, 404);
+  const suggestion = await c.env.APP_DB.prepare('SELECT * FROM task_suggestions WHERE id = ? AND user_id = ?')
+    .bind(id, userId)
+    .first<SuggestionRow>();
+  if (!suggestion) return c.json({ error: 'Suggestion not found' }, 404);
 
   const taskRow = mapSuggestionToTask(suggestion as SuggestionRow);
-  const { data: task, error: insErr } = await supabase.from('tasks').insert(taskRow).select().single();
-  if (insErr) return c.json({ error: insErr.message }, 500);
+  const now = new Date().toISOString();
+  const taskId = crypto.randomUUID();
 
-  const { error: updErr } = await supabase.from('task_suggestions').update({ status: 'accepted' }).eq('id', id).eq('user_id', userId);
-  if (updErr) {
-    // Task was created but the suggestion couldn't be marked accepted — surface it
-    // so the client doesn't silently leave the suggestion in 'pending' (it would re-appear).
-    console.error('[inbox] failed to mark suggestion accepted:', updErr);
+  await c.env.APP_DB.prepare(
+    `INSERT INTO tasks (id, user_id, title, status, due_date, tag, tags, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)`
+  )
+    .bind(taskId, taskRow.user_id, taskRow.title, taskRow.status, taskRow.due_date, taskRow.tag, now, now)
+    .run();
+
+  const updated = await c.env.APP_DB.prepare("UPDATE task_suggestions SET status = 'accepted' WHERE id = ? AND user_id = ?")
+    .bind(id, userId)
+    .run();
+
+  const task = await c.env.APP_DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(taskId).first();
+
+  if (!updated.meta.changes) {
+    console.error('[inbox] failed to mark suggestion accepted');
     return c.json({ task, warning: 'Task created, but the suggestion may reappear.' });
   }
   return c.json({ task });
@@ -227,9 +257,10 @@ inboxRoutes.post('/suggestions/:id/accept', async (c) => {
 inboxRoutes.post('/suggestions/:id/dismiss', async (c) => {
   const userId = c.get('userId');
   const id = c.req.param('id');
-  const supabase = createSupabaseClient(c.env);
-  const { error } = await supabase.from('task_suggestions').update({ status: 'dismissed' }).eq('id', id).eq('user_id', userId);
-  if (error) return c.json({ error: error.message }, 500);
+  const result = await c.env.APP_DB.prepare("UPDATE task_suggestions SET status = 'dismissed' WHERE id = ? AND user_id = ?")
+    .bind(id, userId)
+    .run();
+  if (!result.meta.changes) return c.json({ error: 'Suggestion not found' }, 404);
   return c.json({ success: true });
 });
 
