@@ -18,6 +18,9 @@ interface TimelineViewProps {
   onTaskTap?: (task: Task) => void;
   onEventClick?: (event: any) => void;
   onScheduleTask?: (task: Task) => void;
+  /** True while the FirstActionNudge "add-task" tooltip is already pointing at the FAB —
+   * suppresses EmptyState's own FAB-pointer line so new users don't see two prompts at once. */
+  suppressAddTaskHint?: boolean;
 }
 
 const isCurrentBlock = (startTime: string, endTime: string) => {
@@ -41,6 +44,7 @@ export function TimelineView({
   onTaskTap,
   onEventClick,
   onScheduleTask,
+  suppressAddTaskHint = false,
 }: TimelineViewProps) {
   const activeTasks = useMemo(() => unlinkedTasks.filter(t => t.status !== 'done'), [unlinkedTasks]);
 
@@ -68,7 +72,7 @@ export function TimelineView({
       style={{ paddingBottom: '7rem', paddingTop: '0.75rem' }}
     >
       {!hasContent ? (
-        <EmptyState />
+        <EmptyState suppressAddTaskHint={suppressAddTaskHint} />
       ) : (
         <div style={{ padding: '0 1rem' }}>
           {/* ── Time blocks + Events ── */}
@@ -289,7 +293,7 @@ export function TimelineView({
 }
 
 // ── Empty state ──
-function EmptyState() {
+function EmptyState({ suppressAddTaskHint = false }: { suppressAddTaskHint?: boolean }) {
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.93 }}
@@ -346,7 +350,9 @@ function EmptyState() {
           lineHeight:   1.7,
         }}
       >
-        Add a task to get started — tap the + button below whenever you're ready.
+        {suppressAddTaskHint
+          ? 'Add a task to get started.'
+          : "Add a task to get started, tap the + button below whenever you're ready."}
       </motion.p>
 
       {/* Scroll hint */}

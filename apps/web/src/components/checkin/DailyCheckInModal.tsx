@@ -26,7 +26,7 @@ function getDayMode(mood: number, energy: number, sleep: number): DayMode {
   return 'balanced';
 }
 
-function getModeColor(mode: DayMode): string {
+export function getModeColor(mode: DayMode): string {
   // Token-backed (not raw Tailwind palette classes) so this participates in the same
   // light/dark contrast tuning as every other status color in the app.
   if (mode === 'survival') return 'text-[hsl(var(--destructive))]';

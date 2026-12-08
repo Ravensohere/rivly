@@ -874,6 +874,7 @@ export default function DayPlanner() {
               onTaskTap={handleTaskTap}
               onEventClick={handleEventClick}
               onScheduleTask={handleScheduleTask}
+              suppressAddTaskHint={shouldShowAddTaskNudge}
             />
           )}
         </AnimatePresence>
