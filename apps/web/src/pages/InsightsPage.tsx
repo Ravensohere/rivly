@@ -407,11 +407,13 @@ export default function InsightsPage() {
   const hasSleepData = sleepChartData.some(d => d.hasData);
   const hasCheckInData = moodByDay.some(d => d.value > 0) || energyByDay.some(d => d.value > 0);
 
-  // Colors for charts - using semantic colors
-  const primaryColor = 'hsl(235, 35%, 55%)';
-  const successColor = 'hsl(165, 40%, 50%)';
-  const energyColor = 'hsl(45, 90%, 50%)';
-  const sleepQualityColors = ['hsl(var(--muted))', '#f87171', '#fbbf24', '#4ade80'];
+  // Colors for charts - track the actual CSS variables so they flip with dark mode
+  // (previously frozen to the light-mode hex / invented hues; see
+  // docs/superpowers/references/2026-12-07-focus-sleep-insights-direction.md)
+  const primaryColor = 'hsl(var(--primary))';
+  const successColor = 'hsl(var(--success))';
+  const energyColor = 'hsl(var(--warning))';
+  const sleepQualityColors = ['hsl(var(--muted))', 'hsl(var(--destructive))', 'hsl(var(--warning))', 'hsl(var(--success))'];
 
   const getRangeLabel = () => {
     switch (viewRange) {

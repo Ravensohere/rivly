@@ -315,3 +315,44 @@ describe('InsightsPage — redesign (contrast fix)', () => {
     expect(node.className).not.toContain('text-muted-foreground/70');
   });
 });
+
+describe('InsightsPage — sleep-quality legend tracks semantic tokens (Task 6 visual-refresh)', () => {
+  // Card: focus/sleep/insights (visual refresh, Task 6). The sleep-quality legend swatches
+  // used to be frozen raw hex (#f87171/#fbbf24/#4ade80) that never flipped in dark mode and
+  // disagreed with SleepCheckInCard's own color. They now read `hsl(var(--destructive))` /
+  // `hsl(var(--warning))` / `hsl(var(--success))` so both surfaces agree and dark mode works.
+  it('renders the Poor/Okay/Good legend swatches with the shared destructive/warning/success tokens, not raw hex', () => {
+    (useEventsLedgerContext as any).mockReturnValue({
+      isLoaded: true,
+      timeRange: 'week',
+      setTimeRange: vi.fn(),
+      focusByDay: FOCUS_BY_DAY,
+      tasksByDay: TASKS_BY_DAY,
+      sleepByDay: [
+        mockDay('2026-11-04', 1), mockDay('2026-11-05', 2), mockDay('2026-11-06', 3),
+        mockDay('2026-11-07', 0), mockDay('2026-11-08', 0), mockDay('2026-11-09', 0),
+        mockDay('2026-11-10', 0),
+      ],
+      totalCompletedTasks: 7,
+      totalCreatedTasks: 10,
+      sleepDistribution: { good: 1, okay: 1, poor: 1 },
+      focusSessions: [],
+      todayCompletedTasks: 2,
+      todayCreatedTasks: 3,
+      todaySleepEvent: undefined,
+      moodByDay: [],
+      energyByDay: [],
+      todayCheckInEvent: undefined,
+    });
+    renderPage();
+
+    const poorSwatch = screen.getByText('Poor').previousElementSibling as HTMLElement;
+    const okaySwatch = screen.getByText('Okay').previousElementSibling as HTMLElement;
+    const goodSwatch = screen.getByText('Good').previousElementSibling as HTMLElement;
+
+    expect(poorSwatch.style.backgroundColor).toBe('hsl(var(--destructive))');
+    expect(okaySwatch.style.backgroundColor).toBe('hsl(var(--warning))');
+    expect(goodSwatch.style.backgroundColor).toBe('hsl(var(--success))');
+    expect(poorSwatch.style.backgroundColor).not.toContain('#');
+  });
+});

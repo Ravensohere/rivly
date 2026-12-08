@@ -240,3 +240,29 @@ describe('SleepPage — redesign (AA contrast fixes)', () => {
     expect(node.className).toContain('bg-card');
   });
 });
+
+describe('SleepCheckInCard — selected quality uses semantic status tokens (Task 6 visual-refresh)', () => {
+  // Previously `bg-emerald-100 border-emerald-300 text-emerald-700` (good) /
+  // `bg-amber-100...` (okay) / `bg-rose-100...` (poor) — raw Tailwind pastels with NO dark:
+  // variant at all, a real dark-mode bug, and disagreeing with InsightsPage's sleep chart
+  // colors for the same concept. Now uses the shared success/warning/destructive tokens.
+  it('selecting "Good" applies the success token, not the raw emerald pastel', () => {
+    renderPage();
+    const node = screen.getByText('Good').closest('button')!;
+    fireEvent.click(node);
+    expect(node.className).toContain('bg-success/15');
+    expect(node.className).toContain('border-success/40');
+    expect(node.className).toContain('text-success-foreground');
+    expect(node.className).not.toContain('emerald');
+  });
+
+  it('selecting "Poor" applies the destructive token, not the raw rose pastel', () => {
+    renderPage();
+    const node = screen.getByText('Poor').closest('button')!;
+    fireEvent.click(node);
+    expect(node.className).toContain('bg-destructive/15');
+    expect(node.className).toContain('border-destructive/40');
+    expect(node.className).toContain('text-destructive-foreground');
+    expect(node.className).not.toContain('rose');
+  });
+});

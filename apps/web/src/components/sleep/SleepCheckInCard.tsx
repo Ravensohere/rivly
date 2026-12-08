@@ -12,9 +12,9 @@ import { getLocalDateKey } from '@/lib/dateUtils';
 type SleepQuality = 'good' | 'okay' | 'poor';
 
 const QUALITY_OPTIONS: { id: SleepQuality; label: string; emoji: string; color: string }[] = [
-  { id: 'good', label: 'Good', emoji: '😊', color: 'bg-emerald-100 border-emerald-300 text-emerald-700' },
-  { id: 'okay', label: 'Okay', emoji: '😐', color: 'bg-amber-100 border-amber-300 text-amber-700' },
-  { id: 'poor', label: 'Poor', emoji: '😔', color: 'bg-rose-100 border-rose-300 text-rose-700' },
+  { id: 'good', label: 'Good', emoji: '😊', color: 'bg-success/15 border-success/40 text-success-foreground' },
+  { id: 'okay', label: 'Okay', emoji: '😐', color: 'bg-warning/15 border-warning/40 text-warning-foreground' },
+  { id: 'poor', label: 'Poor', emoji: '😔', color: 'bg-destructive/15 border-destructive/40 text-destructive-foreground' },
 ];
 
 export function SleepCheckInCard() {
