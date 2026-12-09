@@ -86,6 +86,13 @@ const STATE_STYLE: Record<string, string> = {
   idle: 'bg-muted-foreground',
 };
 
+// Text-color counterpart to STATE_STYLE's dot colors, for the pane-status chip — same semantic
+// colors, just a discrete badge shape rather than bare colored text (Raycast/Warp convention).
+const STATE_TEXT_STYLE: Record<string, string> = {
+  running: 'text-amber-500',
+  idle: 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]',
+};
+
 export function TerminalsPanel({ ctx, shellConnected }: { ctx: DesktopContext; shellConnected: boolean | null }) {
   const [selected, setSelected] = useState<Pane | null>(null);
   const panes = usePolled(() => desktopCall<Pane[]>(ctx, { method: 'GET', path: '/panes' }), 5000, selected === null);
@@ -116,10 +123,16 @@ export function TerminalsPanel({ ctx, shellConnected }: { ctx: DesktopContext; s
           <span className={`w-2 h-2 rounded-full shrink-0 ${STATE_STYLE[pane.status] ?? 'bg-muted-foreground'}`} />
           <TerminalSquare className="w-4 h-4 text-muted-foreground shrink-0" />
           <span className="flex-1 min-w-0">
-            <span className="font-medium">{pane.call_sign}</span>
+            <span className="font-medium font-mono">{pane.call_sign}</span>
             <span className="block text-xs text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] truncate">{pane.project_path ?? 'no project folder'}</span>
           </span>
-          <span className="text-[10px] uppercase tracking-wide font-medium text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]">{pane.status}</span>
+          <span
+            className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full bg-current/10 ${
+              STATE_TEXT_STYLE[pane.status] ?? 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]'
+            }`}
+          >
+            {pane.status}
+          </span>
         </button>
       ))}
       <NewPaneForm ctx={ctx} onCreated={(pane) => setSelected(pane)} />
@@ -279,7 +292,7 @@ function PaneView({
         <button type="button" onClick={onBack} className="p-2 rounded-full hover:bg-accent" title="Back to terminals">
           <ArrowLeft className="w-4 h-4" />
         </button>
-        <span className="font-medium flex-1">{callSign}</span>
+        <span className="font-medium font-mono flex-1">{callSign}</span>
         <div className="flex rounded-full border border-border p-0.5 text-xs">
           {(['output', 'git'] as const).map((v) => (
             <button
@@ -325,7 +338,7 @@ function PaneView({
           <>
             <pre
               ref={outputRef}
-              className="rounded-2xl border border-border bg-black/80 text-green-300 text-[11px] leading-snug p-3 h-64 overflow-auto whitespace-pre-wrap break-words"
+              className="rounded-2xl border border-border bg-black/80 text-green-300 font-mono text-[11px] leading-snug p-3 h-64 overflow-auto whitespace-pre-wrap break-words"
             >
               {output.error
                 ? output.error
@@ -340,7 +353,7 @@ function PaneView({
                 onKeyDown={(e) => e.key === 'Enter' && send()}
                 placeholder={`Tell ${callSign} what to do`}
                 disabled={sending}
-                className="rounded-full"
+                className="rounded-full font-mono"
               />
               <Button onClick={send} disabled={sending || !text.trim()} size="icon" className="rounded-full shrink-0">
                 <Send className="w-4 h-4" />
@@ -355,7 +368,7 @@ function PaneView({
             ← all changed files
           </button>
           <p className="text-xs text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] break-all">{diffPath}</p>
-          <pre className="rounded-2xl border border-border bg-black/80 text-[11px] leading-snug p-3 max-h-96 overflow-auto whitespace-pre">
+          <pre className="rounded-2xl border border-border bg-black/80 font-mono text-[11px] leading-snug p-3 max-h-96 overflow-auto whitespace-pre">
             {diff.error ? diff.error : diff.data ? <DiffText text={diff.data.diff} /> : 'Loading…'}
           </pre>
         </div>
@@ -459,7 +472,13 @@ export function ApprovalsPanel({
         <div key={a.id} className="rounded-2xl border border-border bg-card/40 p-3 text-sm flex flex-col gap-2">
           <div className="flex items-start gap-2">
             <p className="flex-1 break-words">{a.action_description}</p>
-            <span className={`text-[10px] uppercase tracking-wide font-medium ${RISK_STYLE[a.risk_level] ?? 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]'}`}>
+            {/* Risk chip (Raycast/Warp genre convention) — same RISK_STYLE semantic color, just a
+                discrete badge shape; bg-current/10 reuses that color at low opacity. */}
+            <span
+              className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full bg-current/10 ${
+                RISK_STYLE[a.risk_level] ?? 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]'
+              }`}
+            >
               {a.risk_level} risk
             </span>
           </div>

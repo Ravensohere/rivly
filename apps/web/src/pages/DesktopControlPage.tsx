@@ -246,7 +246,7 @@ export default function DesktopControlPage() {
                   onKeyDown={(e) => e.key === 'Enter' && send()}
                   placeholder="e.g. open the budget spreadsheet"
                   disabled={sending}
-                  className="rounded-full"
+                  className="rounded-full font-mono"
                 />
                 {speech.supported && (
                   <Button
@@ -363,8 +363,13 @@ function CommandRow({ command }: { command: DesktopCommand }) {
     <div className="rounded-2xl border border-border bg-card/40 p-3 text-sm flex flex-col gap-1">
       <div className="flex items-center gap-2">
         <span className={`w-2 h-2 rounded-full shrink-0 ${style.dot}`} />
-        <span className="flex-1 truncate">{command.command_text}</span>
-        <span className={`text-[10px] uppercase tracking-wide font-medium ${style.text}`}>{style.label}</span>
+        <span className="flex-1 truncate font-mono">{command.command_text}</span>
+        {/* Status chip (Raycast/Warp genre convention) — same STATUS_STYLE semantic color, just a
+            discrete badge shape instead of bare colored text; bg-current/10 reuses that same color
+            at low opacity rather than introducing a second color decision per status. */}
+        <span className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full bg-current/10 ${style.text}`}>
+          {style.label}
+        </span>
       </div>
       {outcome?.error ? (
         <p className="text-xs text-destructive pl-4 break-words">{String(outcome.error)}</p>

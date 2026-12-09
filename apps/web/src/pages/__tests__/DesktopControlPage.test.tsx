@@ -274,4 +274,32 @@ describe('DesktopControlPage', () => {
     expect(node.className).not.toContain('text-muted-foreground');
     expect(node.className).toContain(FIXED_MUTED);
   });
+
+  // ── Desktop Control visual direction (Task 10): font-mono for literal/typed content, and
+  // status chips instead of bare colored text — see docs/superpowers/references/
+  // 2026-12-07-desktop-control-direction.md recommendations 1-2. ──────────────
+  it('renders the Commands input and a command row\'s command text in font-mono', () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
+    commandsResult = {
+      data: [{ id: '1', command_text: 'open the budget spreadsheet', status: 'completed', result: null, created_at: new Date().toISOString() }],
+      error: null,
+      refresh: vi.fn(),
+    };
+    render(<DesktopControlPage />);
+    expect(screen.getByPlaceholderText(/open the budget spreadsheet/i).className).toContain('font-mono');
+    expect(screen.getByText('open the budget spreadsheet').className).toContain('font-mono');
+  });
+
+  it('renders a command row\'s status label as a chip (rounded badge), not bare colored text', () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
+    commandsResult = {
+      data: [{ id: '1', command_text: 'open the budget spreadsheet', status: 'completed', result: null, created_at: new Date().toISOString() }],
+      error: null,
+      refresh: vi.fn(),
+    };
+    render(<DesktopControlPage />);
+    const chip = screen.getByText('Done');
+    expect(chip.className).toContain('rounded-full');
+    expect(chip.className).toContain('bg-current/10');
+  });
 });
