@@ -7,6 +7,11 @@ import { SectionCard } from '@/components/desktop-settings/SectionCard';
 import { ArrowLeft, MessageCircle, QrCode, RefreshCw, Send } from 'lucide-react';
 
 const MUTED = 'text-muted-foreground';
+// WhatsApp Web round-trips drive real browser automation and the backend budgets up to ~200s
+// for them (see desktop remote_rpc.py's _SLOW_PATHS) - the relay call below is given a matching
+// timeout, and loading copy says so up front instead of looking stuck on a plain spinner.
+const RELAY_TIMEOUT_MS = 210_000;
+const SLOW_HINT = ' This can take up to a few minutes.';
 
 interface WhatsAppStatus {
   logged_in: boolean;
@@ -32,7 +37,7 @@ interface WhatsAppMessage {
  * existing "Loading…" state up rather than erroring out early. */
 export function WhatsAppPanel({ ctx }: { ctx: DesktopContext }) {
   const status = usePolled<WhatsAppStatus>(
-    () => desktopCall<WhatsAppStatus>(ctx, { method: 'GET', path: '/whatsapp/status' }),
+    () => desktopCall<WhatsAppStatus>(ctx, { method: 'GET', path: '/whatsapp/status' }, RELAY_TIMEOUT_MS),
     5000,
     true,
   );
@@ -41,20 +46,20 @@ export function WhatsAppPanel({ ctx }: { ctx: DesktopContext }) {
     return <p className="text-sm text-destructive">{status.error}</p>;
   }
   if (!status.data) {
-    return <p className={`text-sm ${MUTED} text-center`}>Checking WhatsApp status…</p>;
+    return <p className={`text-sm ${MUTED} text-center`}>Checking WhatsApp status…{SLOW_HINT}</p>;
   }
   if (status.data.needs_qr) {
     return <QrCard ctx={ctx} />;
   }
-  if (!status.data.logged_in) {
-    return <p className={`text-sm ${MUTED} text-center`}>Not connected yet.</p>;
-  }
+  // status.data is always exactly one of {needs_qr: true} or {logged_in: true} - the backend's
+  // status() never returns {logged_in: false, needs_qr: false} (see whatsapp_control.py), so
+  // there is no third "not connected, not needing a QR" state left to render here.
   return <ChatsCard ctx={ctx} />;
 }
 
 function QrCard({ ctx }: { ctx: DesktopContext }) {
   const qr = usePolled<{ image_base64: string; mime_type: string }>(
-    () => desktopCall(ctx, { method: 'GET', path: '/whatsapp/qr' }),
+    () => desktopCall(ctx, { method: 'GET', path: '/whatsapp/qr' }, RELAY_TIMEOUT_MS),
     20000,
     true,
   );
@@ -66,7 +71,7 @@ function QrCard({ ctx }: { ctx: DesktopContext }) {
         automatically once it's scanned.
       </p>
       {qr.error && <p className="text-xs text-destructive">{qr.error}</p>}
-      {!qr.error && !qr.data && <p className={`text-xs ${MUTED} text-center`}>Loading QR code…</p>}
+      {!qr.error && !qr.data && <p className={`text-xs ${MUTED} text-center`}>Loading QR code…{SLOW_HINT}</p>}
       {qr.data && (
         <img
           src={`data:${qr.data.mime_type};base64,${qr.data.image_base64}`}
@@ -84,7 +89,7 @@ function QrCard({ ctx }: { ctx: DesktopContext }) {
 function ChatsCard({ ctx }: { ctx: DesktopContext }) {
   const [selected, setSelected] = useState<string | null>(null);
   const chats = usePolled<{ chats: WhatsAppChat[] }>(
-    () => desktopCall(ctx, { method: 'GET', path: '/whatsapp/chats' }),
+    () => desktopCall(ctx, { method: 'GET', path: '/whatsapp/chats' }, RELAY_TIMEOUT_MS),
     15000,
     selected === null,
   );
@@ -97,7 +102,9 @@ function ChatsCard({ ctx }: { ctx: DesktopContext }) {
   return (
     <SectionCard title="WhatsApp" icon={<MessageCircle className="w-4 h-4 text-primary" />}>
       {chats.error && <p className="text-xs text-destructive">{chats.error}</p>}
-      {chats.data === null && !chats.error && <p className={`text-xs ${MUTED} text-center`}>Loading chats…</p>}
+      {chats.data === null && !chats.error && (
+        <p className={`text-xs ${MUTED} text-center`}>Loading chats…{SLOW_HINT}</p>
+      )}
       {chats.data && items.length === 0 && <p className={`text-xs ${MUTED} text-center`}>No chats found.</p>}
       <div className="flex flex-col gap-1.5 max-h-72 overflow-auto">
         {items.map((c) => (
@@ -129,11 +136,15 @@ function ChatView({ ctx, chatName, onBack }: { ctx: DesktopContext; chatName: st
   const [sendError, setSendError] = useState<string | null>(null);
   const messages = usePolled<{ messages: WhatsAppMessage[] }>(
     () =>
-      desktopCall(ctx, {
-        method: 'GET',
-        path: `/whatsapp/chats/${encodeURIComponent(chatName)}/messages`,
-        query: { limit: 50 },
-      }),
+      desktopCall(
+        ctx,
+        {
+          method: 'GET',
+          path: `/whatsapp/chats/${encodeURIComponent(chatName)}/messages`,
+          query: { limit: 50 },
+        },
+        RELAY_TIMEOUT_MS,
+      ),
     15000,
     true,
   );
@@ -144,7 +155,11 @@ function ChatView({ ctx, chatName, onBack }: { ctx: DesktopContext; chatName: st
     setSending(true);
     setSendError(null);
     try {
-      await desktopCall(ctx, { method: 'POST', path: '/whatsapp/send', body: { chat_name: chatName, text: value } });
+      await desktopCall(
+        ctx,
+        { method: 'POST', path: '/whatsapp/send', body: { chat_name: chatName, text: value } },
+        RELAY_TIMEOUT_MS,
+      );
       setText('');
       messages.refresh();
     } catch (e) {
@@ -168,7 +183,9 @@ function ChatView({ ctx, chatName, onBack }: { ctx: DesktopContext; chatName: st
         {!messages.error && messages.data && items.length === 0 && (
           <p className={`text-xs ${MUTED} text-center`}>No messages yet.</p>
         )}
-        {!messages.error && !messages.data && <p className={`text-xs ${MUTED} text-center`}>Loading messages…</p>}
+        {!messages.error && !messages.data && (
+          <p className={`text-xs ${MUTED} text-center`}>Loading messages…{SLOW_HINT}</p>
+        )}
         {items.map((m, i) => (
           <div
             key={i}
@@ -193,6 +210,7 @@ function ChatView({ ctx, chatName, onBack }: { ctx: DesktopContext; chatName: st
           <Send className="w-4 h-4" />
         </Button>
       </div>
+      {sending && <p className={`text-xs ${MUTED}`}>Sending…{SLOW_HINT}</p>}
       {sendError && <p className="text-xs text-destructive">{sendError}</p>}
     </div>
   );

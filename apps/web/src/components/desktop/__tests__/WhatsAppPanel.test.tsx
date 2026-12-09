@@ -59,11 +59,15 @@ describe('WhatsAppPanel', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     await vi.waitFor(() =>
-      expect(desktopCallMock).toHaveBeenCalledWith(CTX, {
-        method: 'POST',
-        path: '/whatsapp/send',
-        body: { chat_name: 'Mom', text: 'On my way!' },
-      }),
+      expect(desktopCallMock).toHaveBeenCalledWith(
+        CTX,
+        {
+          method: 'POST',
+          path: '/whatsapp/send',
+          body: { chat_name: 'Mom', text: 'On my way!' },
+        },
+        210_000,
+      ),
     );
   });
 
