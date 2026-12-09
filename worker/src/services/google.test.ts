@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   hasGmailScope,
   hasGmailSendScope,
@@ -11,7 +11,39 @@ import {
   gmailFailureHint,
   isInvalidGrant,
   normalizeSentMessage,
+  fetchGmailInboxList,
+  fetchGmailMessageFull,
+  sendGmailReply,
+  archiveGmailMessage,
+  markGmailRead,
 } from './google';
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** Mock fetch by URL substring, in call order; each handler returns a Response-like object. */
+function mockFetchByUrl(handlers: Array<{ match: string | RegExp; respond: () => any }>) {
+  const calls: Array<{ url: string; init: any }> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: any) => {
+      calls.push({ url, init });
+      const h = handlers.find((x) =>
+        typeof x.match === 'string' ? url.includes(x.match) : x.match.test(url)
+      );
+      if (!h) throw new Error(`unmocked fetch: ${url}`);
+      return h.respond();
+    })
+  );
+  return calls;
+}
+
+function okJson(data: any) {
+  return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) };
+}
+
+function fail(status: number, body = 'error') {
+  return { ok: false, status, json: async () => ({}), text: async () => body };
+}
 
 describe('hasGmailScope', () => {
   it('returns false for a readonly-only scope string (needs upgrade)', () => {
@@ -204,5 +236,163 @@ describe('isInvalidGrant', () => {
     expect(isInvalidGrant('{"error":"internal_failure"}')).toBe(false);
     expect(isInvalidGrant('503 Service Unavailable')).toBe(false);
     expect(isInvalidGrant('')).toBe(false);
+  });
+});
+
+describe('fetchGmailInboxList', () => {
+  it('returns messages and nextPageToken from the Gmail list+batch-get response', async () => {
+    mockFetchByUrl([
+      {
+        match: '/messages?',
+        respond: () => okJson({ messages: [{ id: 'm1' }, { id: 'm2' }], nextPageToken: 'tok2' }),
+      },
+      {
+        match: '/messages/m1?',
+        respond: () =>
+          okJson({
+            id: 'm1',
+            snippet: 'first',
+            internalDate: '1750800000000',
+            payload: { headers: [{ name: 'Subject', value: 'One' }, { name: 'From', value: 'a@b.com' }] },
+          }),
+      },
+      {
+        match: '/messages/m2?',
+        respond: () =>
+          okJson({
+            id: 'm2',
+            snippet: 'second',
+            internalDate: '1750800000000',
+            payload: { headers: [{ name: 'Subject', value: 'Two' }, { name: 'From', value: 'c@d.com' }] },
+          }),
+      },
+    ]);
+    const r = await fetchGmailInboxList('token');
+    expect(r.nextPageToken).toBe('tok2');
+    expect(r.messages).toHaveLength(2);
+    expect(r.messages.map((m) => m.subject)).toEqual(['One', 'Two']);
+  });
+
+  it('throws GmailApiError on a non-2xx list response', async () => {
+    mockFetchByUrl([{ match: '/messages?', respond: () => fail(403, 'nope') }]);
+    await expect(fetchGmailInboxList('token')).rejects.toThrow(GmailApiError);
+  });
+});
+
+describe('fetchGmailMessageFull', () => {
+  it('decodes a base64url plain-text body', async () => {
+    // "Hi team, quick update: 50% off + free shipping??" — base64 contains
+    // '/', which Gmail's base64url rewrites to '_' (and drops padding).
+    const bodyData = 'SGkgdGVhbSwgcXVpY2sgdXBkYXRlOiA1MCUgb2ZmICsgZnJlZSBzaGlwcGluZz8_';
+    mockFetchByUrl([
+      {
+        match: '/messages/m1?',
+        respond: () =>
+          okJson({
+            id: 'm1',
+            threadId: 't1',
+            payload: {
+              headers: [
+                { name: 'Subject', value: 'Update' },
+                { name: 'From', value: 'a@b.com' },
+                { name: 'To', value: 'me@x.com' },
+                { name: 'Date', value: 'Mon, 1 Jan 2026 00:00:00 +0000' },
+                { name: 'Message-ID', value: '<orig@mail.gmail.com>' },
+              ],
+              mimeType: 'multipart/alternative',
+              parts: [{ mimeType: 'text/plain', body: { data: bodyData } }],
+            },
+          }),
+      },
+    ]);
+    const msg = await fetchGmailMessageFull('token', 'm1');
+    expect(msg.body).toBe('Hi team, quick update: 50% off + free shipping??');
+    expect(msg.bodyType).toBe('text/plain');
+    expect(msg.messageId).toBe('<orig@mail.gmail.com>');
+    expect(msg.threadId).toBe('t1');
+  });
+
+  it('falls back to the HTML part when no text/plain part exists, decoding "-" correctly', async () => {
+    // "_n>m" -> base64 "X24+bQ==" -> base64url "X24-bQ" (the '-' Gmail uses for '+').
+    mockFetchByUrl([
+      {
+        match: '/messages/m2?',
+        respond: () =>
+          okJson({
+            id: 'm2',
+            threadId: 't2',
+            payload: {
+              mimeType: 'multipart/alternative',
+              headers: [],
+              parts: [{ mimeType: 'text/html', body: { data: 'X24-bQ' } }],
+            },
+          }),
+      },
+    ]);
+    const msg = await fetchGmailMessageFull('token', 'm2');
+    expect(msg.body).toBe('_n>m');
+    expect(msg.bodyType).toBe('text/html');
+  });
+
+  it('throws GmailApiError on a non-2xx response', async () => {
+    mockFetchByUrl([{ match: '/messages/bad?', respond: () => fail(404, 'not found') }]);
+    await expect(fetchGmailMessageFull('token', 'bad')).rejects.toThrow(GmailApiError);
+  });
+});
+
+describe('sendGmailReply', () => {
+  it('posts a message with In-Reply-To and References headers set to the original message-id', async () => {
+    const calls = mockFetchByUrl([{ match: '/messages/send', respond: () => okJson({ id: 'sent1' }) }]);
+    await sendGmailReply('token', {
+      threadId: 't1',
+      inReplyToMessageId: '<orig@mail.gmail.com>',
+      to: 'a@b.com',
+      subject: 'Re: Update',
+      body: 'Sounds good.',
+    });
+    const body = JSON.parse(calls[0].init.body);
+    expect(body.threadId).toBe('t1');
+    const raw = Buffer.from(body.raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf-8');
+    expect(raw).toContain('In-Reply-To: <orig@mail.gmail.com>');
+    expect(raw).toContain('References: <orig@mail.gmail.com>');
+  });
+
+  it('throws GmailApiError on a non-2xx response', async () => {
+    mockFetchByUrl([{ match: '/messages/send', respond: () => fail(400, 'bad request') }]);
+    await expect(
+      sendGmailReply('token', {
+        threadId: 't1',
+        inReplyToMessageId: '<orig@mail.gmail.com>',
+        to: 'a@b.com',
+        subject: 'Re: Update',
+        body: 'Sounds good.',
+      })
+    ).rejects.toThrow(GmailApiError);
+  });
+});
+
+describe('archiveGmailMessage', () => {
+  it('calls modify with removeLabelIds: ["INBOX"]', async () => {
+    const calls = mockFetchByUrl([{ match: '/modify', respond: () => okJson({}) }]);
+    await archiveGmailMessage('token', 'm1');
+    expect(JSON.parse(calls[0].init.body)).toEqual({ removeLabelIds: ['INBOX'] });
+  });
+
+  it('throws GmailApiError on a non-2xx response', async () => {
+    mockFetchByUrl([{ match: '/modify', respond: () => fail(500, 'boom') }]);
+    await expect(archiveGmailMessage('token', 'm1')).rejects.toThrow(GmailApiError);
+  });
+});
+
+describe('markGmailRead', () => {
+  it('calls modify with removeLabelIds: ["UNREAD"]', async () => {
+    const calls = mockFetchByUrl([{ match: '/modify', respond: () => okJson({}) }]);
+    await markGmailRead('token', 'm1');
+    expect(JSON.parse(calls[0].init.body)).toEqual({ removeLabelIds: ['UNREAD'] });
+  });
+
+  it('throws GmailApiError on a non-2xx response', async () => {
+    mockFetchByUrl([{ match: '/modify', respond: () => fail(401, 'unauthorized') }]);
+    await expect(markGmailRead('token', 'm1')).rejects.toThrow(GmailApiError);
   });
 });

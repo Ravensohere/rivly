@@ -263,6 +263,170 @@ export async function fetchGmailCandidates(
   return results.filter((m): m is any => m !== null);
 }
 
+export type GmailListItem = ReturnType<typeof normalizeGmailMessage>;
+
+/**
+ * Inbox list for the message-list UI: cheap `format=metadata` fetch per id,
+ * paginated via Gmail's own `pageToken`. Mirrors `fetchGmailCandidates`'s
+ * list-then-batch-get shape, but unfiltered (plain `in:inbox`) and page-driven
+ * rather than query-driven.
+ */
+export async function fetchGmailInboxList(
+  accessToken: string,
+  pageToken?: string
+): Promise<{ messages: GmailListItem[]; nextPageToken: string | null }> {
+  const params = new URLSearchParams({ maxResults: '20', q: 'in:inbox' });
+  if (pageToken) params.set('pageToken', pageToken);
+  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    console.error('[google] gmail inbox list failed:', res.status, body);
+    throw new GmailApiError(res.status, body);
+  }
+  const list = (await res.json()) as { messages?: Array<{ id: string }>; nextPageToken?: string };
+  const ids = (list.messages || []).map((m) => m.id).filter(Boolean);
+  const results = await Promise.all(ids.map((id) => fetchMessage(accessToken, id)));
+  const messages = results.filter((m): m is any => m !== null).map(normalizeGmailMessage);
+  return { messages, nextPageToken: list.nextPageToken || null };
+}
+
+/** Decoded body of a single full message, for the reader view. */
+export interface GmailFullMessage {
+  id: string;
+  threadId: string;
+  messageId: string;
+  subject: string;
+  from: string;
+  to: string;
+  date: string;
+  body: string;
+  bodyType: 'text/plain' | 'text/html';
+}
+
+/**
+ * Gmail's body data is base64url (`-`/`_`, no padding). Workers' global
+ * `atob` only understands standard base64, so swap the alphabet back and
+ * restore padding before decoding, then read the bytes as UTF-8 (messages
+ * routinely contain non-ASCII text).
+ */
+function base64UrlDecode(data: string): string {
+  const base64 = data.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+/** Depth-first search for the first text/plain part, falling back to text/html. */
+function findBodyPart(payload: any): { data: string; mimeType: 'text/plain' | 'text/html' } | null {
+  if (!payload) return null;
+  if (payload.body?.data && (payload.mimeType === 'text/plain' || payload.mimeType === 'text/html')) {
+    return { data: payload.body.data, mimeType: payload.mimeType };
+  }
+  const parts: any[] = payload.parts || [];
+  const plain = parts.find((p) => p.mimeType === 'text/plain' && p.body?.data);
+  if (plain) return { data: plain.body.data, mimeType: 'text/plain' };
+  const html = parts.find((p) => p.mimeType === 'text/html' && p.body?.data);
+  if (html) return { data: html.body.data, mimeType: 'text/html' };
+  for (const p of parts) {
+    const found = findBodyPart(p);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Fetch one message in full, decoded to plain text (preferred) or HTML. */
+export async function fetchGmailMessageFull(accessToken: string, id: string): Promise<GmailFullMessage> {
+  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    console.error('[google] gmail message full fetch failed:', id, res.status, body);
+    throw new GmailApiError(res.status, body);
+  }
+  const msg = (await res.json()) as any;
+  const part = findBodyPart(msg.payload);
+  return {
+    id: String(msg.id || ''),
+    threadId: String(msg.threadId || ''),
+    messageId: header(msg, 'Message-ID'),
+    subject: header(msg, 'Subject') || '(no subject)',
+    from: header(msg, 'From'),
+    to: header(msg, 'To'),
+    date: header(msg, 'Date'),
+    body: part ? base64UrlDecode(part.data) : '',
+    bodyType: part?.mimeType === 'text/html' ? 'text/html' : 'text/plain',
+  };
+}
+
+/** Base64url-encode raw bytes for the Gmail `messages/send` `raw` field. */
+function base64UrlEncode(raw: string): string {
+  const bytes = new TextEncoder().encode(raw);
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Reply within an existing thread. `inReplyToMessageId` is the original
+ * message's own `Message-ID` header (e.g. from `fetchGmailMessageFull`) —
+ * both `In-Reply-To` and `References` are set to it, and the Gmail API body's
+ * `threadId` keeps the reply filed under the same thread.
+ */
+export async function sendGmailReply(
+  accessToken: string,
+  params: { threadId: string; inReplyToMessageId: string; to: string; subject: string; body: string }
+): Promise<void> {
+  const { threadId, inReplyToMessageId, to, subject, body } = params;
+  const raw = [
+    `To: ${to}`,
+    `Subject: ${subject}`,
+    `In-Reply-To: ${inReplyToMessageId}`,
+    `References: ${inReplyToMessageId}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    '',
+    body,
+  ].join('\r\n');
+
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw: base64UrlEncode(raw), threadId }),
+  });
+  if (!res.ok) {
+    const body2 = await res.text();
+    console.error('[google] gmail send reply failed:', res.status, body2);
+    throw new GmailApiError(res.status, body2);
+  }
+}
+
+/** Shared by archive/mark-read: both are `messages/{id}/modify` label removals. */
+async function modifyGmailMessage(accessToken: string, id: string, removeLabelIds: string[]): Promise<void> {
+  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}/modify`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ removeLabelIds }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    console.error('[google] gmail modify failed:', id, removeLabelIds, res.status, body);
+    throw new GmailApiError(res.status, body);
+  }
+}
+
+/** Remove from inbox (keeps the message, just unlists it) without deleting it. */
+export async function archiveGmailMessage(accessToken: string, id: string): Promise<void> {
+  return modifyGmailMessage(accessToken, id, ['INBOX']);
+}
+
+/** Mark a message read. */
+export async function markGmailRead(accessToken: string, id: string): Promise<void> {
+  return modifyGmailMessage(accessToken, id, ['UNREAD']);
+}
+
 /** Fetch upcoming calendar events (next 14 days). */
 export async function fetchCalendarCandidates(accessToken: string): Promise<any[]> {
   const timeMin = new Date().toISOString();
