@@ -355,6 +355,8 @@ describe('sendGmailReply', () => {
     const raw = Buffer.from(body.raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf-8');
     expect(raw).toContain('In-Reply-To: <orig@mail.gmail.com>');
     expect(raw).toContain('References: <orig@mail.gmail.com>');
+    expect(raw).toContain('MIME-Version: 1.0');
+    expect(raw).toContain('Content-Transfer-Encoding: 8bit');
   });
 
   it('throws GmailApiError on a non-2xx response', async () => {

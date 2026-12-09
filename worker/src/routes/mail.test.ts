@@ -32,6 +32,7 @@ vi.mock('../services/google', async (importOriginal) => {
 });
 
 import mailRoutes from './mail';
+import { GmailApiError } from '../services/google';
 
 const FULL_SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send';
 const OLD_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -105,6 +106,32 @@ describe('mail routes', () => {
       expect(body.nextPageToken).toBe('np1');
       expect(body.messages).toEqual([{ id: 'm1', subject: 'Hi', snippet: 'snip', sender: 'a@b.com', date: '2026-01-01' }]);
       expect(fetchGmailInboxListMock).toHaveBeenCalledWith('tok', undefined);
+    });
+
+    it('forwards the pageToken query param to fetchGmailInboxList', async () => {
+      fetchGmailInboxListMock.mockResolvedValue({ messages: [], nextPageToken: null });
+      const app = appWithUser();
+      const res = await app.request(
+        '/mail/messages?pageToken=xyz',
+        {},
+        { APP_DB: dbWithConnection({ access_token: 'a', refresh_token: 'r', expires_at: null, scope: FULL_SCOPE }) } as any
+      );
+      expect(res.status).toBe(200);
+      expect(fetchGmailInboxListMock).toHaveBeenCalledWith('tok', 'xyz');
+    });
+
+    it('returns a typed error response, not a raw 500, when fetchGmailInboxList throws GmailApiError', async () => {
+      fetchGmailInboxListMock.mockRejectedValue(new GmailApiError(429, 'rate limited'));
+      const app = appWithUser();
+      const res = await app.request(
+        '/mail/messages',
+        {},
+        { APP_DB: dbWithConnection({ access_token: 'a', refresh_token: 'r', expires_at: null, scope: FULL_SCOPE }) } as any
+      );
+      expect(res.status).toBe(429);
+      const body = (await res.json()) as { error: string };
+      expect(typeof body.error).toBe('string');
+      expect(body.error.length).toBeGreaterThan(0);
     });
   });
 
