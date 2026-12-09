@@ -6,8 +6,9 @@ AA-contrast hex-literal pattern, the tab strip, `CommandRow`/`STATUS_STYLE`), `A
 (447 lines; chat thread with Flowzo-orange styling, explicitly its own visual system per its own
 doc comment), `RemoteConsole.tsx` (479 lines; exports `TerminalsPanel`/`ApprovalsPanel`/`usePolled`,
 includes `PaneView`'s live output/git-diff panes and the `bg-black/80` terminal block), and
-`OfficePanel.tsx` (872 lines; eleven `SectionCard` widgets — check-ins, calendar, tasks, focus,
-lists, skills, memory — already using the shared card language consistently).
+`OfficePanel.tsx` (872 lines; ten `SectionCard` widgets — check-ins, calendar, tasks, focus,
+lists, skills, memory — plus `SuggestionsTray`, a separately imported component rendered alongside
+them, already using the shared card language consistently).
 
 ## Reference gathered — real fetched pages, same bar as prior tasks
 
@@ -20,10 +21,14 @@ fetches returned genuinely usable content:
   kit is already built on (`Button`/`Input` throughout `DesktopControlPage.tsx` are shadcn
   primitives). Confirms the documented `Command` pattern: `max-w-sm rounded-lg border` container,
   a prominent `CommandInput` with placeholder search text, grouped `CommandItem`s separated by
-  `CommandSeparator`, and — the one detail worth lifting directly — `CommandShortcut` renders
-  keyboard shortcuts (`⌘P`, `⌘B`, `⌘S`) in a distinct, monospace-flavored style set apart from body
-  text. Theme-aware via the same CSS-variable tokens the rest of this app already uses, so adopting
-  it costs nothing in a separate palette.
+  `CommandSeparator`, and `CommandShortcut` rendering keyboard shortcuts (`⌘P`, `⌘B`, `⌘S`) set
+  apart from body text via its actual default className, `ml-auto text-xs tracking-widest
+  text-muted-foreground` — small, letter-spaced, muted, but **not monospace**; the shipped
+  component carries no `font-mono` anywhere. So this source supports "shortcuts get visually set
+  apart from body text," but is not itself evidence for a monospace convention — the `font-mono`
+  recommendation below rests on the Warp precedent alone, not on this source. Theme-aware via the
+  same CSS-variable tokens the rest of this app already uses, so adopting its grouped/separated
+  structure costs nothing in a separate palette.
 - **`https://www.raycast.com`** (fetched) — dark, high-contrast, glass-morphism command-palette
   aesthetic; keyboard shortcuts rendered as discrete pill/key shapes (`⌘` `⌥` `⌃`), monospace used
   specifically for shortcuts and technical snippets while body copy stays sans-serif. The
@@ -56,7 +61,7 @@ and not maximalist hacker-aesthetic either. Concretely:
   card radii, the `border-border`/`bg-card` token vocabulary, and the AA-contrast hex-literal pattern
   already applied across this page. These are the app's identity; removing them would make this feel
   like an embedded third-party tool, which the brief does not ask for.
-- `OfficePanel.tsx`'s eleven `SectionCard`s are already visually identical to the rest of the app's
+- `OfficePanel.tsx`'s ten `SectionCard`s are already visually identical to the rest of the app's
   card language (same `SectionCard` import used in desktop-settings elsewhere) — correctly so. Office
   is "do normal assistant things, just from a control-surface tab," not a dev-tool surface itself.
   Nothing here should move toward a terminal aesthetic.
@@ -65,9 +70,11 @@ and not maximalist hacker-aesthetic either. Concretely:
 - `font-mono` (`DM Mono`, already registered in `tailwind.config.ts:19` but unused on this page) for:
   the command input placeholder/value in the Commands tab, `CommandRow`'s `command_text`, pane
   call-signs, and all terminal/diff output in `RemoteConsole.tsx`. This is the single highest-leverage
-  change from the reference pull — shadcn's own `Command` docs and Warp's marketing page both treat
-  monospace as the signal that "this is a literal, typed thing," which is exactly what command text,
-  shell output and diffs are, and plain commands elsewhere in the app (chat, tasks, memory) are not.
+  change from the reference pull — Warp's marketing page treats monospace as the signal that "this
+  is a literal, typed thing," which is exactly what command text, shell output and diffs are, and
+  plain commands elsewhere in the app (chat, tasks, memory) are not. (This is not a claim that
+  shadcn's own `CommandShortcut` is monospace — it isn't, see above; the justification here rests on
+  the Warp precedent alone.)
 - Shortcut/status chips in the Raycast style for the Commands tab and `TerminalsPanel` — small,
   discrete, monospace-leaning badges — rather than plain colored text, for things like pane status
   (`running`/`idle`) and command status (`Pending`/`Running`/`Done`/`Failed`). `STATUS_STYLE` and
