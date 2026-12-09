@@ -5,6 +5,7 @@ import { AvatarCustomizer } from '@/components/riva/AvatarCustomizer';
 import { AssistantPanel, type AssistantActivity } from '@/components/desktop/AssistantPanel';
 import { ApprovalsPanel, Approval, TerminalsPanel, usePolled } from '@/components/desktop/RemoteConsole';
 import { OfficePanel } from '@/components/desktop/OfficePanel';
+import { WhatsAppPanel } from '@/components/desktop/WhatsAppPanel';
 import { useAvatarSettings } from '@/lib/avatarSettings';
 import { useSpeechInput } from '@/lib/useSpeechInput';
 import { useRecorderTranscribe } from '@/lib/useRecorderTranscribe';
@@ -24,9 +25,9 @@ interface DesktopCommand {
   created_at: string;
 }
 
-type Tab = 'commands' | 'assistant' | 'office' | 'terminals' | 'approvals';
+type Tab = 'commands' | 'assistant' | 'office' | 'whatsapp' | 'terminals' | 'approvals';
 
-const TABS: Tab[] = ['commands', 'assistant', 'office', 'terminals', 'approvals'];
+const TABS: Tab[] = ['commands', 'assistant', 'office', 'whatsapp', 'terminals', 'approvals'];
 
 // The notch's "Open in Rivly" link lands on /desktop?tab=assistant.
 function initialTab(): Tab {
@@ -216,6 +217,7 @@ export default function DesktopControlPage() {
                 ['commands', 'Commands'],
                 ['assistant', 'Assistant'],
                 ['office', 'Office'],
+                ['whatsapp', 'WhatsApp'],
                 ['terminals', 'Terminals'],
                 ['approvals', pendingApprovals > 0 ? `Approvals (${pendingApprovals})` : 'Approvals'],
               ] as [Tab, string][]
@@ -292,6 +294,8 @@ export default function DesktopControlPage() {
           {tab === 'assistant' && ctx && <AssistantPanel ctx={ctx} online={online} onActivity={setAssistantActivity} />}
 
           {tab === 'office' && ctx && <OfficePanel ctx={ctx} />}
+
+          {tab === 'whatsapp' && ctx && <WhatsAppPanel ctx={ctx} />}
 
           {tab === 'terminals' && ctx && (
             <TerminalsPanel ctx={ctx} shellConnected={shellStatus.data?.shell_connected ?? null} />
