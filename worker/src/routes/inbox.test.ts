@@ -46,6 +46,56 @@ describe('inbox routes', () => {
     expect(body.categories.length).toBeGreaterThan(0);
   });
 
+  it('GET /status reports needsReconnect=true when connected under the old readonly scope', async () => {
+    const fakeDb = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => {
+            if (sql.includes('google_calendar_connections')) {
+              return { scope: 'https://www.googleapis.com/auth/gmail.readonly' };
+            }
+            if (sql.includes('inbox_scan_state')) {
+              return { enabled: 1, categories: null, last_scanned_at: null };
+            }
+            return null;
+          },
+        }),
+      }),
+    };
+    const app = appWithUser();
+    const res = await app.request('/inbox/status', {}, { GROQ_API_KEY: 'x', APP_DB: fakeDb } as any);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { connected: boolean; gmailConnected: boolean; needsReconnect: boolean };
+    expect(body.connected).toBe(true);
+    expect(body.gmailConnected).toBe(false);
+    expect(body.needsReconnect).toBe(true);
+  });
+
+  it('GET /status reports needsReconnect=false when fully upgraded', async () => {
+    const fakeDb = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => {
+            if (sql.includes('google_calendar_connections')) {
+              return { scope: 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send' };
+            }
+            if (sql.includes('inbox_scan_state')) {
+              return { enabled: 1, categories: null, last_scanned_at: null };
+            }
+            return null;
+          },
+        }),
+      }),
+    };
+    const app = appWithUser();
+    const res = await app.request('/inbox/status', {}, { GROQ_API_KEY: 'x', APP_DB: fakeDb } as any);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { connected: boolean; gmailConnected: boolean; needsReconnect: boolean };
+    expect(body.connected).toBe(true);
+    expect(body.gmailConnected).toBe(true);
+    expect(body.needsReconnect).toBe(false);
+  });
+
   it('GET /sent soft-fails with a real JSON body when the DB is unreachable, not a 500', async () => {
     // No SUPABASE_URL/KEY in this env, so createSupabaseClient throws synchronously - this
     // proves the try/catch (moved to wrap the whole handler) actually catches it, instead of

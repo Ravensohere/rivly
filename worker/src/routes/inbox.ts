@@ -11,6 +11,7 @@ import {
   fetchGmailCandidates,
   fetchCalendarCandidates,
   hasGmailScope,
+  hasGmailSendScope,
   fetchGmailSent,
   normalizeSentMessage,
   gmailFailureHint,
@@ -129,10 +130,17 @@ inboxRoutes.get('/status', async (c) => {
       }
     }
 
+    // A connection with *some* Gmail scope history (it once requested gmail.*) but missing
+    // either of the current scopes means the user connected under the old gmail.readonly
+    // grant (or send-only) and must re-consent to unlock modify/send.
+    const scopeStr = conn?.scope || '';
+    const hasAnyGmailScopeHistory = scopeStr.includes('gmail.');
+    const hasFullGmailScope = hasGmailScope(scopeStr) && hasGmailSendScope(scopeStr);
+
     return c.json({
       connected: !!conn,
-      gmailConnected: !!conn && hasGmailScope(conn.scope),
-      needsReconnect: false,
+      gmailConnected: !!conn && hasFullGmailScope,
+      needsReconnect: !!conn && hasAnyGmailScopeHistory && !hasFullGmailScope,
       enabled: !!state?.enabled,
       categories: parsedCategories !== null ? sanitizeCategories(parsedCategories) : DEFAULT_INBOX_CATEGORIES,
       availableCategories: INBOX_CATEGORIES,

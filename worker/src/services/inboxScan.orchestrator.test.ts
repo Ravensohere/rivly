@@ -4,7 +4,7 @@ import { GmailApiError } from './google';
 
 function makeDeps(over: Partial<ScanDeps> = {}): ScanDeps {
   return {
-    getConnection: async () => ({ access_token: 'a', refresh_token: 'r', expires_at: null, scope: 'https://www.googleapis.com/auth/gmail.readonly' }),
+    getConnection: async () => ({ access_token: 'a', refresh_token: 'r', expires_at: null, scope: 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send' }),
     getScanState: async () => ({ last_scanned_at: null, enabled: true }),
     getFreshToken: async () => ({ accessToken: 'fresh', expiresAt: null }),
     fetchGmail: async () => [{ id: 'm1', snippet: 's', internalDate: '1750800000000', payload: { headers: [{ name: 'Subject', value: 'Fee due' }, { name: 'From', value: 'a@b.com' }] } }],

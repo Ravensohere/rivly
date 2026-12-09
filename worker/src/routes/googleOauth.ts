@@ -31,8 +31,11 @@ googleOauthRoutes.post('/start', async (c) => {
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
   ];
-  const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
-  const scopes = includeGmail ? [...BASE_SCOPES, GMAIL_SCOPE] : BASE_SCOPES;
+  const GMAIL_SCOPES = [
+    'https://www.googleapis.com/auth/gmail.modify',
+    'https://www.googleapis.com/auth/gmail.send',
+  ];
+  const scopes = includeGmail ? [...BASE_SCOPES, ...GMAIL_SCOPES] : BASE_SCOPES;
 
   const params = new URLSearchParams({
     client_id: clientId,

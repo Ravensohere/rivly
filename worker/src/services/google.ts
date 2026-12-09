@@ -2,10 +2,15 @@
 import { Bindings } from '../types';
 import type { InboxCategory } from '../config/inboxCategories';
 
-const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
+const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 
 export function hasGmailScope(scope: string | null | undefined): boolean {
   return !!scope && scope.split(/\s+/).includes(GMAIL_SCOPE);
+}
+
+export function hasGmailSendScope(scope: string | null | undefined): boolean {
+  return !!scope && scope.split(/\s+/).includes(GMAIL_SEND_SCOPE);
 }
 
 function header(msg: any, name: string): string {

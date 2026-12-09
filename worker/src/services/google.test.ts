@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   hasGmailScope,
+  hasGmailSendScope,
   normalizeGmailMessage,
   normalizeCalendarEvent,
   extractMeetingUrl,
@@ -13,12 +14,29 @@ import {
 } from './google';
 
 describe('hasGmailScope', () => {
-  it('true when gmail.readonly present', () => {
-    expect(hasGmailScope('https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.readonly')).toBe(true);
+  it('returns false for a readonly-only scope string (needs upgrade)', () => {
+    expect(
+      hasGmailScope('https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.readonly')
+    ).toBe(false);
+  });
+  it('returns true once gmail.modify is present', () => {
+    expect(
+      hasGmailScope('https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.modify')
+    ).toBe(true);
   });
   it('false when absent or null', () => {
     expect(hasGmailScope('https://www.googleapis.com/auth/calendar.readonly')).toBe(false);
     expect(hasGmailScope(null)).toBe(false);
+  });
+});
+
+describe('hasGmailSendScope', () => {
+  it('returns true only when gmail.send is present', () => {
+    expect(hasGmailSendScope('https://www.googleapis.com/auth/gmail.modify')).toBe(false);
+    expect(
+      hasGmailSendScope('https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send')
+    ).toBe(true);
+    expect(hasGmailSendScope(null)).toBe(false);
   });
 });
 
