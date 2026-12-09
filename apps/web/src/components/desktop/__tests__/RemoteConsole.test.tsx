@@ -56,7 +56,7 @@ describe('TerminalsPanel / PaneView mode branch', () => {
     expect((await screen.findByText('GT1')).className).toContain('font-mono');
     const chip = await screen.findByText('idle');
     expect(chip.className).toContain('rounded-full');
-    expect(chip.className).toContain('bg-current/10');
+    expect(chip.className).toContain('bg-muted');
   });
 
   it('renders the send-command input in font-mono', async () => {
@@ -79,6 +79,6 @@ describe('ApprovalsPanel risk chip', () => {
     );
     const chip = screen.getByText('high risk');
     expect(chip.className).toContain('rounded-full');
-    expect(chip.className).toContain('bg-current/10');
+    expect(chip.className).toContain('bg-destructive/10');
   });
 });

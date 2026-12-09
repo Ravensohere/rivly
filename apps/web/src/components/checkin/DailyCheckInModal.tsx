@@ -28,10 +28,11 @@ function getDayMode(mood: number, energy: number, sleep: number): DayMode {
 
 export function getModeColor(mode: DayMode): string {
   // Token-backed (not raw Tailwind palette classes) so this participates in the same
-  // light/dark contrast tuning as every other status color in the app.
-  if (mode === 'survival') return 'text-[hsl(var(--destructive))]';
-  if (mode === 'light') return 'text-[hsl(var(--warning))]';
-  return 'text-[hsl(var(--success))]';
+  // light/dark contrast tuning as every other status color in the app — same tokens
+  // ProfilePage uses for the identical pattern, spelled the same way.
+  if (mode === 'survival') return 'text-destructive';
+  if (mode === 'light') return 'text-warning';
+  return 'text-success';
 }
 
 function getModeLabel(mode: DayMode): string {

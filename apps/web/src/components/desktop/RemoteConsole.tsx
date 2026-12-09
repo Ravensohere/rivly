@@ -82,15 +82,22 @@ export function usePolled<T>(fetcher: () => Promise<T>, intervalMs: number, enab
 }
 
 const STATE_STYLE: Record<string, string> = {
-  running: 'bg-amber-500',
+  running: 'bg-warning',
   idle: 'bg-muted-foreground',
 };
 
 // Text-color counterpart to STATE_STYLE's dot colors, for the pane-status chip — same semantic
 // colors, just a discrete badge shape rather than bare colored text (Raycast/Warp convention).
 const STATE_TEXT_STYLE: Record<string, string> = {
-  running: 'text-amber-500',
+  running: 'text-warning',
   idle: 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]',
+};
+
+// bg-current/10 emits no CSS in Tailwind v3 (no color-mix() for currentColor until v4), so the
+// pane-status chip needs its own real tinted background per status rather than reusing text color.
+const STATE_BG_STYLE: Record<string, string> = {
+  running: 'bg-warning/10',
+  idle: 'bg-muted',
 };
 
 export function TerminalsPanel({ ctx, shellConnected }: { ctx: DesktopContext; shellConnected: boolean | null }) {
@@ -127,9 +134,9 @@ export function TerminalsPanel({ ctx, shellConnected }: { ctx: DesktopContext; s
             <span className="block text-xs text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] truncate">{pane.project_path ?? 'no project folder'}</span>
           </span>
           <span
-            className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full bg-current/10 ${
-              STATE_TEXT_STYLE[pane.status] ?? 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]'
-            }`}
+            className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full ${
+              STATE_BG_STYLE[pane.status] ?? 'bg-muted'
+            } ${STATE_TEXT_STYLE[pane.status] ?? 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]'}`}
           >
             {pane.status}
           </span>
@@ -429,6 +436,14 @@ const RISK_STYLE: Record<string, string> = {
   high: 'text-destructive',
 };
 
+// bg-current/10 emits no CSS in Tailwind v3 (no color-mix() for currentColor until v4), so the
+// risk chip needs its own real tinted background per level rather than reusing text color.
+const RISK_BG_STYLE: Record<string, string> = {
+  low: 'bg-muted',
+  medium: 'bg-amber-500/10',
+  high: 'bg-destructive/10',
+};
+
 export function ApprovalsPanel({
   ctx,
   approvals,
@@ -473,11 +488,12 @@ export function ApprovalsPanel({
           <div className="flex items-start gap-2">
             <p className="flex-1 break-words">{a.action_description}</p>
             {/* Risk chip (Raycast/Warp genre convention) — same RISK_STYLE semantic color, just a
-                discrete badge shape; bg-current/10 reuses that color at low opacity. */}
+                discrete badge shape. bg-current/10 emits no CSS in Tailwind v3, so RISK_BG_STYLE
+                supplies a real tinted background per level instead. */}
             <span
-              className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full bg-current/10 ${
-                RISK_STYLE[a.risk_level] ?? 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]'
-              }`}
+              className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full ${
+                RISK_BG_STYLE[a.risk_level] ?? 'bg-muted'
+              } ${RISK_STYLE[a.risk_level] ?? 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]'}`}
             >
               {a.risk_level} risk
             </span>

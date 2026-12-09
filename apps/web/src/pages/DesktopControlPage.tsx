@@ -347,12 +347,12 @@ function PairingForm({ onPaired }: { onPaired: (s: RelaySettings) => void }) {
   );
 }
 
-const STATUS_STYLE: Record<DesktopCommand['status'], { dot: string; text: string; label: string }> = {
+const STATUS_STYLE: Record<DesktopCommand['status'], { dot: string; text: string; bg: string; label: string }> = {
   // text-muted-foreground on this row's bg-card/40 measures ~4.3:1 (below AA); same hand-verified fix as the page's other sites.
-  pending: { dot: 'bg-muted-foreground', text: 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]', label: 'Pending' },
-  claimed: { dot: 'bg-amber-500', text: 'text-amber-500', label: 'Running' },
-  completed: { dot: 'bg-success', text: 'text-success', label: 'Done' },
-  failed: { dot: 'bg-destructive', text: 'text-destructive', label: 'Failed' },
+  pending: { dot: 'bg-muted-foreground', text: 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]', bg: 'bg-muted', label: 'Pending' },
+  claimed: { dot: 'bg-warning', text: 'text-warning', bg: 'bg-warning/10', label: 'Running' },
+  completed: { dot: 'bg-success', text: 'text-success', bg: 'bg-success/10', label: 'Done' },
+  failed: { dot: 'bg-destructive', text: 'text-destructive', bg: 'bg-destructive/10', label: 'Failed' },
 };
 
 function CommandRow({ command }: { command: DesktopCommand }) {
@@ -365,9 +365,10 @@ function CommandRow({ command }: { command: DesktopCommand }) {
         <span className={`w-2 h-2 rounded-full shrink-0 ${style.dot}`} />
         <span className="flex-1 truncate font-mono">{command.command_text}</span>
         {/* Status chip (Raycast/Warp genre convention) — same STATUS_STYLE semantic color, just a
-            discrete badge shape instead of bare colored text; bg-current/10 reuses that same color
-            at low opacity rather than introducing a second color decision per status. */}
-        <span className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full bg-current/10 ${style.text}`}>
+            discrete badge shape instead of bare colored text. bg-current/10 doesn't emit any CSS in
+            Tailwind v3 (no color-mix() for currentColor until v4), so each status gets its own
+            real tinted background (style.bg) instead. */}
+        <span className={`text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded-full ${style.bg} ${style.text}`}>
           {style.label}
         </span>
       </div>

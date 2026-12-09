@@ -12,9 +12,11 @@ import { getLocalDateKey } from '@/lib/dateUtils';
 type SleepQuality = 'good' | 'okay' | 'poor';
 
 const QUALITY_OPTIONS: { id: SleepQuality; label: string; emoji: string; color: string }[] = [
-  { id: 'good', label: 'Good', emoji: '😊', color: 'bg-success/15 border-success/40 text-success-foreground' },
-  { id: 'okay', label: 'Okay', emoji: '😐', color: 'bg-warning/15 border-warning/40 text-warning-foreground' },
-  { id: 'poor', label: 'Poor', emoji: '😔', color: 'bg-destructive/15 border-destructive/40 text-destructive-foreground' },
+  // *-foreground tokens are meant for solid fills (see index.css), not a 15% tint of the same
+  // color over --card — text-foreground is contrast-safe over --card in both themes instead.
+  { id: 'good', label: 'Good', emoji: '😊', color: 'bg-success/15 border-success/40 text-foreground' },
+  { id: 'okay', label: 'Okay', emoji: '😐', color: 'bg-warning/15 border-warning/40 text-foreground' },
+  { id: 'poor', label: 'Poor', emoji: '😔', color: 'bg-destructive/15 border-destructive/40 text-foreground' },
 ];
 
 export function SleepCheckInCard() {

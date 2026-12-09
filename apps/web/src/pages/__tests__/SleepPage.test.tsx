@@ -252,7 +252,7 @@ describe('SleepCheckInCard — selected quality uses semantic status tokens (Tas
     fireEvent.click(node);
     expect(node.className).toContain('bg-success/15');
     expect(node.className).toContain('border-success/40');
-    expect(node.className).toContain('text-success-foreground');
+    expect(node.className).toContain('text-foreground');
     expect(node.className).not.toContain('emerald');
   });
 
@@ -262,7 +262,7 @@ describe('SleepCheckInCard — selected quality uses semantic status tokens (Tas
     fireEvent.click(node);
     expect(node.className).toContain('bg-destructive/15');
     expect(node.className).toContain('border-destructive/40');
-    expect(node.className).toContain('text-destructive-foreground');
+    expect(node.className).toContain('text-foreground');
     expect(node.className).not.toContain('rose');
   });
 });

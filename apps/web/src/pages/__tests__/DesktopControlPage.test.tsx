@@ -300,6 +300,6 @@ describe('DesktopControlPage', () => {
     render(<DesktopControlPage />);
     const chip = screen.getByText('Done');
     expect(chip.className).toContain('rounded-full');
-    expect(chip.className).toContain('bg-current/10');
+    expect(chip.className).toContain('bg-success/10');
   });
 });
