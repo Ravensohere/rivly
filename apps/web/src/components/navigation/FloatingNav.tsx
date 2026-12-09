@@ -1,11 +1,11 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Home, Moon, Zap, Settings, Mic } from 'lucide-react';
+import { Home, Moon, Zap, Settings, Mic, Mail } from 'lucide-react';
 import { useRiva } from '@/hooks/useRiva';
 import { useHoldToTalk } from '@/hooks/useHoldToTalk';
 
 /**
- * Flat 5-item pill nav - Home, Sleep, Riva, Focus, Settings, all the same size/style.
+ * Flat 6-item pill nav - Home, Sleep, Riva, Focus, Mail, Settings, all the same size/style.
  * Replaces BottomNav.
  *
  * Riva was previously a raised circular "dock" showing RivaAvatar's face, which read as
@@ -23,6 +23,7 @@ const navItems = [
 
 const navItemsRight = [
   { path: '/focus',    label: 'Focus',    icon: Zap      },
+  { path: '/mail',     label: 'Mail',     icon: Mail     },
   { path: '/settings', label: 'Settings', icon: Settings },
 ] as const;
 

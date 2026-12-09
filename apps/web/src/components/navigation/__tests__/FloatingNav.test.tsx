@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 
 describe('FloatingNav', () => {
-  it.each(['/app', '/focus'])('renders Home, Sleep, Riva, Focus, Settings as flat nav items on %s', (route) => {
+  it.each(['/app', '/focus'])('renders Home, Sleep, Riva, Focus, Mail, Settings as flat nav items on %s', (route) => {
     render(
       <MemoryRouter initialEntries={[route]}>
         <FloatingNav />
@@ -44,6 +44,7 @@ describe('FloatingNav', () => {
     expect(screen.getByText('Sleep')).toBeInTheDocument();
     expect(screen.getByText('Riva')).toBeInTheDocument();
     expect(screen.getByText('Focus')).toBeInTheDocument();
+    expect(screen.getByText('Mail')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.getByLabelText(/tap to ask, hold to talk/i)).toBeInTheDocument();
   });
@@ -102,6 +103,8 @@ describe('FloatingNav', () => {
     expect(navigateMock).toHaveBeenCalledWith('/sleep');
     fireEvent.click(screen.getByText('Focus'));
     expect(navigateMock).toHaveBeenCalledWith('/focus');
+    fireEvent.click(screen.getByText('Mail'));
+    expect(navigateMock).toHaveBeenCalledWith('/mail');
     fireEvent.click(screen.getByText('Settings'));
     expect(navigateMock).toHaveBeenCalledWith('/settings');
   });

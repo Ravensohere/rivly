@@ -60,6 +60,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/app': 'Your day',
   '/focus': 'Focus',
   '/learn': 'Learn',
+  '/mail': 'Mail',
   '/sleep': 'Sleep',
   '/insights': 'Insights',
   '/settings': 'Settings',
