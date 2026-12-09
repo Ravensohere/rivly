@@ -293,3 +293,25 @@ describe('ProfilePage — redesign (contrast fix)', () => {
     expect(node.className).not.toContain(FIXED_MUTED);
   });
 });
+
+describe('ProfilePage — Lifetime Stats icon tones use registered Tailwind colors, not bracket syntax', () => {
+  it('Focus Sessions icon chip uses bg-success/10 text-success (not the old bg-[hsl(var(--success)/0.1)] bracket syntax)', () => {
+    renderPage();
+    const icon = screen.getByText('Focus Sessions').parentElement?.querySelector('svg');
+    const chip = icon?.parentElement;
+    expect(chip?.className).toContain('bg-success/10');
+    expect(chip?.className).not.toContain('hsl(var(--success)');
+    expect(icon?.getAttribute('class')).toContain('text-success');
+    expect(icon?.getAttribute('class')).not.toContain('hsl(var(--success)');
+  });
+
+  it('Longest Streak icon chip uses bg-warning/10 text-warning (not the old bg-[hsl(var(--warning)/0.1)] bracket syntax)', () => {
+    renderPage();
+    const icon = screen.getByText('Longest Streak').parentElement?.querySelector('svg');
+    const chip = icon?.parentElement;
+    expect(chip?.className).toContain('bg-warning/10');
+    expect(chip?.className).not.toContain('hsl(var(--warning)');
+    expect(icon?.getAttribute('class')).toContain('text-warning');
+    expect(icon?.getAttribute('class')).not.toContain('hsl(var(--warning)');
+  });
+});
