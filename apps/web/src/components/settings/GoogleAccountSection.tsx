@@ -153,6 +153,18 @@ export function GoogleAccountSection() {
           </Button>
         </div>
       )}
+
+      {connected && !gmailConnected && !needsReconnect && (
+        <div className="mt-3 rounded-lg border border-border/60 bg-muted/30 p-3">
+          <p className="text-xs text-muted-foreground mb-2">
+            Add Gmail access to use Inbox Radar and Mail.
+          </p>
+          <Button size="sm" variant="outline" onClick={handleReconnect} disabled={busy} className="gap-2">
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
+            Connect Gmail
+          </Button>
+        </div>
+      )}
     </motion.div>
   );
 }

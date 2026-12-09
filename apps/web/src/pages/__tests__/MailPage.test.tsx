@@ -146,4 +146,17 @@ describe('MailPage — connection gating', () => {
     expect(screen.getByText(/renewed for full inbox access/i)).toBeInTheDocument();
     expect(api.mail.list).not.toHaveBeenCalled();
   });
+
+  it('shows a connect-Gmail prompt (not a blank/broken state) when connected but Gmail was never requested', () => {
+    (useInboxRadar as any).mockReturnValue({
+      status: { connected: true, gmailConnected: false, needsReconnect: false },
+    });
+
+    renderPage();
+
+    expect(screen.getByRole('button', { name: /connect gmail/i })).toBeInTheDocument();
+    expect(api.mail.list).not.toHaveBeenCalled();
+    expect(screen.queryByText(/connect your google account/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/renewed for full inbox access/i)).not.toBeInTheDocument();
+  });
 });

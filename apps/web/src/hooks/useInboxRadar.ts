@@ -25,7 +25,7 @@ export interface InboxStatus {
   connected: boolean;
   /** Gmail (restricted scope) granted on top of the base Calendar connection. */
   gmailConnected: boolean;
-  /** Retained for older clients; the server now always reports false. */
+  /** True when a prior Gmail scope grant is stale and must be re-authorized. */
   needsReconnect: boolean;
   enabled: boolean;
   categories: InboxCategory[];

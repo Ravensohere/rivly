@@ -45,8 +45,10 @@ export default function MailPage() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const connected = !!status?.connected;
+  const gmailConnected = !!status?.gmailConnected;
   const needsReconnect = !!status?.needsReconnect;
-  const canLoad = connected && !needsReconnect;
+  const canLoad = connected && gmailConnected && !needsReconnect;
+  const gmailNeverRequested = connected && !gmailConnected && !needsReconnect;
 
   const loadMessages = useCallback(async () => {
     setLoading(true);
@@ -171,6 +173,15 @@ export default function MailPage() {
             </p>
             <Button size="sm" variant="outline" onClick={handleReconnect} className="gap-2">
               <Link2 className="w-4 h-4" /> Reconnect for full Gmail access
+            </Button>
+          </div>
+        )}
+
+        {gmailNeverRequested && (
+          <div className="rounded-xl border border-border/60 bg-muted/30 p-4 text-center">
+            <p className="text-sm text-muted-foreground mb-3">Connect Gmail to read your mail here.</p>
+            <Button size="sm" onClick={handleReconnect} className="gap-2">
+              <Link2 className="w-4 h-4" /> Connect Gmail
             </Button>
           </div>
         )}
