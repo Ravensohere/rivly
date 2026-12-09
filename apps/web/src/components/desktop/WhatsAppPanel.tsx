@@ -6,7 +6,7 @@ import { usePolled } from '@/components/desktop/RemoteConsole';
 import { SectionCard } from '@/components/desktop-settings/SectionCard';
 import { ArrowLeft, MessageCircle, QrCode, RefreshCw, Send } from 'lucide-react';
 
-const MUTED = 'text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]';
+const MUTED = 'text-muted-foreground';
 
 interface WhatsAppStatus {
   logged_in: boolean;
