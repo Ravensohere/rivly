@@ -180,4 +180,14 @@ export const api = {
     setSettings: (patch: { enabled?: boolean; categories?: string[] }) =>
       fetchWithAuth('/inbox/settings', { method: 'POST', body: JSON.stringify(patch) }),
   },
+
+  mail: {
+    list: (pageToken?: string) =>
+      fetchWithAuth(pageToken ? `/mail/messages?pageToken=${encodeURIComponent(pageToken)}` : '/mail/messages'),
+    get: (id: string) => fetchWithAuth(`/mail/messages/${encodeURIComponent(id)}`),
+    reply: (id: string, body: string) =>
+      fetchWithAuth(`/mail/messages/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ body }) }),
+    archive: (id: string) => fetchWithAuth(`/mail/messages/${encodeURIComponent(id)}/archive`, { method: 'POST' }),
+    markRead: (id: string) => fetchWithAuth(`/mail/messages/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+  },
 };

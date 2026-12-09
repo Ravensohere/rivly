@@ -48,7 +48,24 @@ export function GoogleAccountSection() {
 
   const connected = !!status?.connected;
   const gmailConnected = !!status?.gmailConnected;
+  const needsReconnect = !!status?.needsReconnect;
   const userEmail = user?.email;
+
+  const handleReconnect = async () => {
+    setBusy(true);
+    try {
+      // Re-grants the connection including the Gmail scope.
+      await connectGoogleOffline(true);
+    } catch (err: any) {
+      console.error('[GoogleAccount] Reconnect error:', err);
+      toast({
+        title: 'Reconnect failed',
+        description: err?.message || 'An unexpected error occurred',
+        variant: 'destructive',
+      });
+      setBusy(false);
+    }
+  };
 
   const handleConnect = async () => {
     setBusy(true);
@@ -124,6 +141,18 @@ export function GoogleAccountSection() {
           </Button>
         )}
       </div>
+
+      {connected && needsReconnect && (
+        <div className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3">
+          <p className="text-xs text-warning mb-2">
+            Your Gmail access needs to be renewed for full inbox access.
+          </p>
+          <Button size="sm" variant="outline" onClick={handleReconnect} disabled={busy} className="gap-2">
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
+            Reconnect for full Gmail access
+          </Button>
+        </div>
+      )}
     </motion.div>
   );
 }

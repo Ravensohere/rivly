@@ -32,6 +32,7 @@ const DesktopControlPage = lazy(() => import('@/pages/DesktopControlPage'));
 const NotchPage = lazy(() => import('@/pages/NotchPage'));
 const DesktopSettingsPage = lazy(() => import('@/pages/DesktopSettingsPage'));
 const PairDevicePage = lazy(() => import('@/pages/PairDevicePage'));
+const MailPage = lazy(() => import('@/pages/MailPage'));
 
 export function AnimatedRoutes() {
   const location = useLocation();
@@ -100,6 +101,7 @@ export function AnimatedRoutes() {
           <Route path="/calendar/callback" element={user ? <CalendarCallbackPage /> : <Navigate to="/login" replace />} />
           <Route path="/study" element={user ? <StudyTogetherPage /> : <Navigate to="/login" replace />} />
           <Route path="/learn" element={user ? <LearnPage /> : <Navigate to="/login" replace />} />
+          <Route path="/mail" element={user ? <MailPage /> : <Navigate to="/login" replace />} />
           {/* Public on purpose: it authenticates with the relay device secret (see relay.ts), not a Supabase session. */}
           <Route path="/desktop" element={<DesktopControlPage />} />
           {/* Public on purpose, same as /desktop: this is the Electron pill's own window content,
