@@ -30,7 +30,7 @@ interface ProviderStatus {
 
 interface BrainStatus {
   providers: Record<string, unknown>;
-  config: { on_claude_limit: string; assistant_name?: string };
+  config: { on_claude_limit: string; assistant_name?: string; allow_paid?: boolean };
 }
 
 interface Voice {
@@ -397,6 +397,13 @@ function ModelAndVoiceSettings({ ctx, name, onName }: { ctx: DesktopContext; nam
       {brain && (
         <>
           <ul className="flex flex-col gap-1">
+            <li className="flex items-center gap-2">
+              <span className={`w-2 h-2 rounded-full ${brain.config.allow_paid ? 'bg-green-500' : 'bg-neutral-300'}`} />
+              <span className="flex-1">Claude (billed)</span>
+              <span className="text-xs text-neutral-500">
+                {brain.config.allow_paid ? 'on' : 'off - no paid inference'}
+              </span>
+            </li>
             {providers.map(([id, p]) => (
               <li key={id} className="flex items-center gap-2">
                 <span className={`w-2 h-2 rounded-full ${p.available ? 'bg-green-500' : 'bg-neutral-300'}`} />
