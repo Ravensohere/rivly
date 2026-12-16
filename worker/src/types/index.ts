@@ -4,6 +4,12 @@ export type Bindings = {
   SUPABASE_ANON_KEY: string;
   GEMINI_API_KEY: string;
   GROQ_API_KEY: string;
+  /** Which live-voice implementation to use behind the VoiceLiveProvider interface
+   * (worker/src/services/ai/voice-provider.ts). Defaults to 'gemini' (the only implementation
+   * that exists today — it is an explicitly-configured cloud provider, not a silent fallback).
+   * A future local-first option (desktop-relay voice, reusing Nova's whisper/Kokoro pipeline)
+   * plugs in here as 'local-relay' without any caller (riva-live.ts) needing to change. */
+  VOICE_PROVIDER?: 'gemini' | 'local-relay';
   SUPABASE_SERVICE_ROLE_KEY: string;
   TAVILY_API_KEY: string;
   OPENWEATHER_API_KEY: string;

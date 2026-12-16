@@ -20,13 +20,13 @@
 import { Bindings } from '../types';
 import { verifySession } from '../services/auth';
 import {
-  connectToGemini,
   sendAudioChunk,
   sendTextMessage,
   sendFunctionResponses,
   type GeminiLiveSession,
   type GeminiServerMessage,
 } from '../services/ai/gemini-live';
+import { getVoiceProvider } from '../services/ai/voice-provider';
 import { summarizeMemoryForPrompt, extractUserFacts, createEmptyMemory } from '../services/ai/groq';
 import { getWeather, searchWeb, searchYouTube, getNews } from '../services/tools';
 
@@ -235,8 +235,8 @@ export async function handleRivaLiveWebSocket(request: Request, env: Bindings): 
   (async () => {
   const personalContext = await loadPersonalContext(env, userId);
   try {
-    geminiSession = connectToGemini(
-      env.GEMINI_API_KEY,
+    geminiSession = getVoiceProvider(env).connect(
+      env,
 
       // onMessage — relay Gemini responses to the browser
       async (msg: GeminiServerMessage) => {
