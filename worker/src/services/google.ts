@@ -405,6 +405,62 @@ export async function sendGmailReply(
   }
 }
 
+/**
+ * Create a real Gmail draft (K03: draft a new email in the user's style).
+ * Distinct from sendGmailReply — this never transmits anything; it only
+ * creates a provider-side draft the user can open, edit and send themselves
+ * from Gmail, or that a later explicit "send" action can pick up by draftId.
+ */
+export async function createGmailDraft(
+  accessToken: string,
+  params: { to: string; subject: string; body: string; threadId?: string }
+): Promise<{ draftId: string; messageId: string }> {
+  const { to, subject, body, threadId } = params;
+  const raw = [`To: ${to}`, `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', '', body].join(
+    '\r\n'
+  );
+  const message: Record<string, unknown> = { raw: base64UrlEncode(raw) };
+  if (threadId) message.threadId = threadId;
+
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  });
+  if (!res.ok) {
+    const body2 = await res.text();
+    console.error('[google] gmail create draft failed:', res.status, body2);
+    throw new GmailApiError(res.status, body2);
+  }
+  const created = (await res.json()) as any;
+  return { draftId: String(created.id || ''), messageId: String(created.message?.id || '') };
+}
+
+/**
+ * Thread-level reply check for K06 (follow up on unanswered mail): a thread
+ * where the newest message is still the user's own sent message has had no
+ * reply. Cheap `format=metadata` thread fetch, no body download.
+ */
+export async function fetchGmailThreadLastSender(
+  accessToken: string,
+  threadId: string
+): Promise<{ messageCount: number; lastMessageFromMe: boolean }> {
+  const res = await fetch(
+    `https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}?format=metadata&metadataHeaders=From`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!res.ok) {
+    const body = await res.text();
+    console.error('[google] gmail thread fetch failed:', threadId, res.status, body);
+    throw new GmailApiError(res.status, body);
+  }
+  const thread = (await res.json()) as any;
+  const messages: any[] = thread.messages || [];
+  const last = messages[messages.length - 1];
+  const labelIds: string[] = last?.labelIds || [];
+  return { messageCount: messages.length, lastMessageFromMe: labelIds.includes('SENT') };
+}
+
 /** Shared by archive/mark-read: both are `messages/{id}/modify` label removals. */
 async function modifyGmailMessage(accessToken: string, id: string, removeLabelIds: string[]): Promise<void> {
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}/modify`, {

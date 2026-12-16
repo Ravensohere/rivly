@@ -6,14 +6,20 @@ const {
   getFreshAccessTokenMock,
   fetchGmailInboxListMock,
   fetchGmailMessageFullMock,
+  fetchGmailSentMock,
+  fetchGmailThreadLastSenderMock,
   sendGmailReplyMock,
+  createGmailDraftMock,
   archiveGmailMessageMock,
   markGmailReadMock,
 } = vi.hoisted(() => ({
   getFreshAccessTokenMock: vi.fn(),
   fetchGmailInboxListMock: vi.fn(),
   fetchGmailMessageFullMock: vi.fn(),
+  fetchGmailSentMock: vi.fn(),
+  fetchGmailThreadLastSenderMock: vi.fn(),
   sendGmailReplyMock: vi.fn(),
+  createGmailDraftMock: vi.fn(),
   archiveGmailMessageMock: vi.fn(),
   markGmailReadMock: vi.fn(),
 }));
@@ -25,7 +31,10 @@ vi.mock('../services/google', async (importOriginal) => {
     getFreshAccessToken: getFreshAccessTokenMock,
     fetchGmailInboxList: fetchGmailInboxListMock,
     fetchGmailMessageFull: fetchGmailMessageFullMock,
+    fetchGmailSent: fetchGmailSentMock,
+    fetchGmailThreadLastSender: fetchGmailThreadLastSenderMock,
     sendGmailReply: sendGmailReplyMock,
+    createGmailDraft: createGmailDraftMock,
     archiveGmailMessage: archiveGmailMessageMock,
     markGmailRead: markGmailReadMock,
   };
@@ -62,7 +71,10 @@ describe('mail routes', () => {
     getFreshAccessTokenMock.mockReset();
     fetchGmailInboxListMock.mockReset();
     fetchGmailMessageFullMock.mockReset();
+    fetchGmailSentMock.mockReset();
+    fetchGmailThreadLastSenderMock.mockReset();
     sendGmailReplyMock.mockReset();
+    createGmailDraftMock.mockReset();
     archiveGmailMessageMock.mockReset();
     markGmailReadMock.mockReset();
     getFreshAccessTokenMock.mockResolvedValue({ accessToken: 'tok', expiresAt: null });
@@ -234,6 +246,72 @@ describe('mail routes', () => {
       const body = (await res.json()) as { success: boolean };
       expect(body.success).toBe(true);
       expect(archiveGmailMessageMock).toHaveBeenCalledWith('tok', 'm1');
+    });
+  });
+
+  describe('POST /draft', () => {
+    it('400s when to/subject/body missing', async () => {
+      const app = appWithUser();
+      const res = await app.request(
+        '/mail/draft',
+        { method: 'POST', body: JSON.stringify({ to: 'a@b.com' }), headers: { 'Content-Type': 'application/json' } },
+        { APP_DB: dbWithConnection({ access_token: 'a', refresh_token: 'r', expires_at: null, scope: FULL_SCOPE }) } as any
+      );
+      expect(res.status).toBe(400);
+    });
+
+    it('200s and creates a real draft via createGmailDraft, never sends', async () => {
+      createGmailDraftMock.mockResolvedValue({ draftId: 'd1', messageId: 'm1' });
+      const app = appWithUser();
+      const res = await app.request(
+        '/mail/draft',
+        {
+          method: 'POST',
+          body: JSON.stringify({ to: 'a@b.com', subject: 'Hi', body: 'Draft body' }),
+          headers: { 'Content-Type': 'application/json' },
+        },
+        { APP_DB: dbWithConnection({ access_token: 'a', refresh_token: 'r', expires_at: null, scope: FULL_SCOPE }) } as any
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { success: boolean; draftId: string };
+      expect(body.success).toBe(true);
+      expect(body.draftId).toBe('d1');
+      expect(createGmailDraftMock).toHaveBeenCalledWith('tok', { to: 'a@b.com', subject: 'Hi', body: 'Draft body', threadId: undefined });
+      expect(sendGmailReplyMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /unanswered', () => {
+    it('returns only threads whose last message is still the user\'s own sent one', async () => {
+      const oldMs = Date.now() - 5 * 24 * 60 * 60 * 1000;
+      fetchGmailSentMock.mockResolvedValue([
+        {
+          id: 'm1',
+          threadId: 't1',
+          internalDate: String(oldMs),
+          payload: { headers: [{ name: 'Subject', value: 'Waiting' }, { name: 'To', value: 'x@y.com' }] },
+        },
+        {
+          id: 'm2',
+          threadId: 't2',
+          internalDate: String(oldMs),
+          payload: { headers: [{ name: 'Subject', value: 'Answered' }, { name: 'To', value: 'z@y.com' }] },
+        },
+      ]);
+      fetchGmailThreadLastSenderMock.mockImplementation(async (_tok: string, threadId: string) => ({
+        messageCount: 2,
+        lastMessageFromMe: threadId === 't1',
+      }));
+      const app = appWithUser();
+      const res = await app.request(
+        '/mail/unanswered',
+        {},
+        { APP_DB: dbWithConnection({ access_token: 'a', refresh_token: 'r', expires_at: null, scope: FULL_SCOPE }) } as any
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { unanswered: any[] };
+      expect(body.unanswered).toHaveLength(1);
+      expect(body.unanswered[0]).toMatchObject({ threadId: 't1', subject: 'Waiting', to: 'x@y.com' });
     });
   });
 

@@ -189,5 +189,10 @@ export const api = {
       fetchWithAuth(`/mail/messages/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ body }) }),
     archive: (id: string) => fetchWithAuth(`/mail/messages/${encodeURIComponent(id)}/archive`, { method: 'POST' }),
     markRead: (id: string) => fetchWithAuth(`/mail/messages/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+    // K03: create a real Gmail draft (never sends).
+    draft: (to: string, subject: string, body: string, threadId?: string) =>
+      fetchWithAuth('/mail/draft', { method: 'POST', body: JSON.stringify({ to, subject, body, threadId }) }),
+    // K06: sent threads with no reply after `days` (default 3) - read-only, user-triggered.
+    unanswered: (days?: number) => fetchWithAuth(`/mail/unanswered${days ? `?days=${days}` : ''}`),
   },
 };

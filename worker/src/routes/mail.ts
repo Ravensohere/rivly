@@ -4,7 +4,10 @@ import {
   getFreshAccessToken,
   fetchGmailInboxList,
   fetchGmailMessageFull,
+  fetchGmailSent,
+  fetchGmailThreadLastSender,
   sendGmailReply,
+  createGmailDraft,
   archiveGmailMessage,
   markGmailRead,
   hasGmailScope,
@@ -142,6 +145,89 @@ mailRoutes.post('/messages/:id/read', async (c) => {
     if ('error' in result) return result.error;
     await markGmailRead(result.accessToken, id);
     return c.json({ success: true });
+  } catch (e) {
+    return gmailErrorResponse(c, e);
+  }
+});
+
+// POST /mail/draft - K03: draft a new email (not a reply) as a real Gmail
+// draft. Never sends; the user opens/edits/sends it in Gmail, or approves a
+// separate explicit send later. Body is created verbatim from what was asked
+// for - no implicit "and also send it" behavior.
+mailRoutes.post('/draft', async (c) => {
+  let body: any;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid request body' }, 400);
+  }
+  if (typeof body?.to !== 'string' || !body.to.trim()) {
+    return c.json({ error: 'to is required' }, 400);
+  }
+  if (typeof body?.subject !== 'string' || !body.subject.trim()) {
+    return c.json({ error: 'subject is required' }, 400);
+  }
+  if (typeof body?.body !== 'string' || !body.body.trim()) {
+    return c.json({ error: 'body is required' }, 400);
+  }
+
+  try {
+    const result = await getAccessTokenOrError(c);
+    if ('error' in result) return result.error;
+    const draft = await createGmailDraft(result.accessToken, {
+      to: body.to,
+      subject: body.subject,
+      body: body.body,
+      threadId: typeof body.threadId === 'string' ? body.threadId : undefined,
+    });
+    return c.json({ success: true, draftId: draft.draftId, messageId: draft.messageId });
+  } catch (e) {
+    return gmailErrorResponse(c, e);
+  }
+});
+
+// GET /mail/unanswered - K06: surface the user's own sent messages whose
+// thread has had no reply after `days` (default 3). Read-only check, run
+// on demand from the UI - it never sends or drafts anything itself, so there
+// is no uncontrolled repeat-sending path to worry about.
+function rawHeader(msg: any, name: string): string {
+  const headers = msg?.payload?.headers || [];
+  const h = headers.find((x: any) => (x.name || '').toLowerCase() === name.toLowerCase());
+  return h?.value || '';
+}
+
+mailRoutes.get('/unanswered', async (c) => {
+  const days = Math.max(1, Number(c.req.query('days')) || 3);
+  try {
+    const result = await getAccessTokenOrError(c);
+    if ('error' in result) return result.error;
+    const sent = await fetchGmailSent(result.accessToken, 20); // raw Gmail message resources
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const candidates = sent.filter((m: any) => {
+      const sentAt = Number(m?.internalDate);
+      return Number.isFinite(sentAt) && sentAt <= cutoff;
+    });
+    const checked = await Promise.all(
+      candidates.map(async (m: any) => {
+        try {
+          const thread = await fetchGmailThreadLastSender(result.accessToken, m.threadId);
+          return thread.lastMessageFromMe ? m : null;
+        } catch {
+          // A single bad thread lookup must not fail the whole list.
+          return null;
+        }
+      })
+    );
+    const unanswered = checked
+      .filter((m): m is any => m !== null)
+      .map((m) => ({
+        threadId: m.threadId,
+        messageId: m.id,
+        subject: rawHeader(m, 'Subject') || '(no subject)',
+        to: rawHeader(m, 'To'),
+        sentAt: new Date(Number(m.internalDate)).toISOString(),
+      }));
+    return c.json({ unanswered });
   } catch (e) {
     return gmailErrorResponse(c, e);
   }
