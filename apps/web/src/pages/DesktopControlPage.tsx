@@ -6,6 +6,7 @@ import { AssistantPanel, type AssistantActivity } from '@/components/desktop/Ass
 import { ApprovalsPanel, Approval, TerminalsPanel, usePolled } from '@/components/desktop/RemoteConsole';
 import { OfficePanel } from '@/components/desktop/OfficePanel';
 import { WhatsAppPanel } from '@/components/desktop/WhatsAppPanel';
+import { ScreenPanel } from '@/components/desktop/ScreenPanel';
 import { useAvatarSettings } from '@/lib/avatarSettings';
 import { useSpeechInput } from '@/lib/useSpeechInput';
 import { useRecorderTranscribe } from '@/lib/useRecorderTranscribe';
@@ -25,9 +26,9 @@ interface DesktopCommand {
   created_at: string;
 }
 
-type Tab = 'commands' | 'assistant' | 'office' | 'whatsapp' | 'terminals' | 'approvals';
+type Tab = 'commands' | 'assistant' | 'office' | 'whatsapp' | 'screen' | 'terminals' | 'approvals';
 
-const TABS: Tab[] = ['commands', 'assistant', 'office', 'whatsapp', 'terminals', 'approvals'];
+const TABS: Tab[] = ['commands', 'assistant', 'office', 'whatsapp', 'screen', 'terminals', 'approvals'];
 
 // The notch's "Open in Rivly" link lands on /desktop?tab=assistant.
 function initialTab(): Tab {
@@ -44,6 +45,14 @@ const ONLINE_WITHIN_SECONDS = 20;
 
 interface SystemStatus {
   shell_connected: boolean;
+  system?: {
+    battery: { percent: number; power_plugged: boolean } | null;
+    cpu_percent: number;
+    memory_percent: number;
+    disk_percent: number;
+    error?: string;
+  };
+  automation?: { paused: boolean; paused_at: number | null; reason: string | null };
 }
 
 /**
@@ -93,11 +102,31 @@ export default function DesktopControlPage() {
   // Until the first check completes, assume reachable so the UI isn't greyed out on load.
   const online = presence.error ? false : (presence.data ?? true);
 
+  // Polled on every tab (not just terminals) — it now also carries I10 battery/CPU/mem/disk
+  // and I12's automation pause state, both shown in the status strip below.
   const shellStatus = usePolled<SystemStatus>(
     () => desktopCall<SystemStatus>(ctx!, { method: 'GET', path: '/system/status' }),
     15000,
-    active && online && tab === 'terminals',
+    active && online,
   );
+
+  const [stopBusy, setStopBusy] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
+  const paused = shellStatus.data?.automation?.paused ?? false;
+
+  async function toggleEmergencyStop() {
+    if (!ctx) return;
+    setStopBusy(true);
+    setStopError(null);
+    try {
+      await desktopCall(ctx, { method: 'POST', path: paused ? '/system/resume' : '/system/emergency-stop' });
+      shellStatus.refresh();
+    } catch (e) {
+      setStopError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStopBusy(false);
+    }
+  }
 
   const approvals = usePolled<Approval[]>(
     () => desktopCall<Approval[]>(ctx!, { method: 'GET', path: '/approvals/pending' }),
@@ -211,6 +240,39 @@ export default function DesktopControlPage() {
             )}
           </div>
 
+          {/* I10 battery/CPU/mem + I12 emergency stop — a deterministic button, not something
+              routed through the chat/LLM path, so it works even if the assistant itself is
+              misbehaving. Enforced desktop-side in automation_state.py, not just this UI. */}
+          {online && (
+            <div className="w-full flex items-center justify-between gap-2 text-xs px-1">
+              <span className="flex items-center gap-2 text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]">
+                {shellStatus.data?.system?.battery && (
+                  <span>
+                    Battery {shellStatus.data.system.battery.percent}%
+                    {shellStatus.data.system.battery.power_plugged ? ' (charging)' : ''}
+                  </span>
+                )}
+                {shellStatus.data?.system && !shellStatus.data.system.error && (
+                  <span>
+                    CPU {Math.round(shellStatus.data.system.cpu_percent)}% · Mem{' '}
+                    {Math.round(shellStatus.data.system.memory_percent)}%
+                  </span>
+                )}
+                {paused && <span className="text-destructive font-medium">Automation paused</span>}
+              </span>
+              <Button
+                size="sm"
+                variant={paused ? 'default' : 'outline'}
+                className={`rounded-full h-7 px-3 ${paused ? '' : 'text-destructive border-destructive hover:bg-destructive/10'}`}
+                disabled={stopBusy}
+                onClick={toggleEmergencyStop}
+              >
+                {paused ? 'Resume' : 'Emergency stop'}
+              </Button>
+            </div>
+          )}
+          {stopError && <p className="text-xs text-destructive w-full px-1">{stopError}</p>}
+
           <div className="w-full flex rounded-full border border-border p-1 text-sm">
             {(
               [
@@ -218,6 +280,7 @@ export default function DesktopControlPage() {
                 ['assistant', 'Assistant'],
                 ['office', 'Office'],
                 ['whatsapp', 'WhatsApp'],
+                ['screen', 'Screen'],
                 ['terminals', 'Terminals'],
                 ['approvals', pendingApprovals > 0 ? `Approvals (${pendingApprovals})` : 'Approvals'],
               ] as [Tab, string][]
@@ -296,6 +359,8 @@ export default function DesktopControlPage() {
           {tab === 'office' && ctx && <OfficePanel ctx={ctx} />}
 
           {tab === 'whatsapp' && ctx && <WhatsAppPanel ctx={ctx} />}
+
+          {tab === 'screen' && ctx && <ScreenPanel ctx={ctx} />}
 
           {tab === 'terminals' && ctx && (
             <TerminalsPanel ctx={ctx} shellConnected={shellStatus.data?.shell_connected ?? null} />
