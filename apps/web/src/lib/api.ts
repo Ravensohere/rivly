@@ -181,6 +181,32 @@ export const api = {
       fetchWithAuth('/inbox/settings', { method: 'POST', body: JSON.stringify(patch) }),
   },
 
+  // Family-care feature (catalogue G01-G12) — worker/src/routes/family.ts.
+  family: {
+    listMembers: () => fetchWithAuth('/family/members'),
+    invite: (member: { name: string; relationship?: string; email?: string; whatsapp_chat_name?: string; language?: string }) =>
+      fetchWithAuth('/family/members', { method: 'POST', body: JSON.stringify(member) }),
+    acceptInvite: (id: string, token: string) =>
+      fetchWithAuth(`/family/members/${encodeURIComponent(id)}/accept`, { method: 'POST', body: JSON.stringify({ token }) }),
+    revokeMember: (id: string) => fetchWithAuth(`/family/members/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
+    setPermissions: (id: string, patch: { share_status?: boolean; share_journal?: boolean; share_memory?: boolean }) =>
+      fetchWithAuth(`/family/members/${encodeURIComponent(id)}/permissions`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    listReminders: () => fetchWithAuth('/family/reminders'),
+    createReminder: (reminder: {
+      family_member_id?: string; label: string; dosage_instructions: string; schedule_time: string;
+      schedule_days?: string[]; timezone?: string; escalate_after_minutes?: number; escalation_contact_id?: string;
+    }) => fetchWithAuth('/family/reminders', { method: 'POST', body: JSON.stringify(reminder) }),
+    markDueNow: (reminderId: string) =>
+      fetchWithAuth(`/family/reminders/${encodeURIComponent(reminderId)}/occurrences`, { method: 'POST', body: '{}' }),
+    ack: (reminderId: string, occurrenceId: string, acknowledgement_text?: string) =>
+      fetchWithAuth(`/family/reminders/${encodeURIComponent(reminderId)}/occurrences/${encodeURIComponent(occurrenceId)}/ack`, {
+        method: 'POST',
+        body: JSON.stringify({ acknowledgement_text }),
+      }),
+    overview: () => fetchWithAuth('/family/overview'),
+    entitlements: () => fetchWithAuth('/family/entitlements'),
+  },
+
   mail: {
     list: (pageToken?: string) =>
       fetchWithAuth(pageToken ? `/mail/messages?pageToken=${encodeURIComponent(pageToken)}` : '/mail/messages'),

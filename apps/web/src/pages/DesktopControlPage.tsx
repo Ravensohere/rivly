@@ -9,6 +9,7 @@ import { WhatsAppPanel } from '@/components/desktop/WhatsAppPanel';
 import { ScreenPanel } from '@/components/desktop/ScreenPanel';
 import { FilesPanel } from '@/components/desktop/FilesPanel';
 import { BrowserPanel } from '@/components/desktop/BrowserPanel';
+import { FamilyPanel } from '@/components/desktop/FamilyPanel';
 import { useAvatarSettings } from '@/lib/avatarSettings';
 import { useSpeechInput } from '@/lib/useSpeechInput';
 import { useRecorderTranscribe } from '@/lib/useRecorderTranscribe';
@@ -28,9 +29,9 @@ interface DesktopCommand {
   created_at: string;
 }
 
-type Tab = 'commands' | 'assistant' | 'office' | 'whatsapp' | 'screen' | 'files' | 'browser' | 'terminals' | 'approvals';
+type Tab = 'commands' | 'assistant' | 'office' | 'whatsapp' | 'screen' | 'files' | 'browser' | 'family' | 'terminals' | 'approvals';
 
-const TABS: Tab[] = ['commands', 'assistant', 'office', 'whatsapp', 'screen', 'files', 'browser', 'terminals', 'approvals'];
+const TABS: Tab[] = ['commands', 'assistant', 'office', 'whatsapp', 'screen', 'files', 'browser', 'family', 'terminals', 'approvals'];
 
 // The notch's "Open in Rivly" link lands on /desktop?tab=assistant.
 function initialTab(): Tab {
@@ -344,6 +345,7 @@ export default function DesktopControlPage() {
                 ['screen', 'Screen'],
                 ['files', 'Files'],
                 ['browser', 'Browser'],
+                ['family', 'Family'],
                 ['terminals', 'Terminals'],
                 ['approvals', pendingApprovals > 0 ? `Approvals (${pendingApprovals})` : 'Approvals'],
               ] as [Tab, string][]
@@ -428,6 +430,9 @@ export default function DesktopControlPage() {
           {tab === 'files' && ctx && <FilesPanel ctx={ctx} />}
 
           {tab === 'browser' && ctx && <BrowserPanel ctx={ctx} />}
+
+          {/* Worker/D1-backed (family.ts), not desktop-relay-backed — works even if the PC is offline. */}
+          {tab === 'family' && <FamilyPanel />}
 
           {tab === 'terminals' && ctx && (
             <TerminalsPanel ctx={ctx} shellConnected={shellStatus.data?.shell_connected ?? null} />
