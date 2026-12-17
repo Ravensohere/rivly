@@ -8,6 +8,7 @@ import { OfficePanel } from '@/components/desktop/OfficePanel';
 import { WhatsAppPanel } from '@/components/desktop/WhatsAppPanel';
 import { ScreenPanel } from '@/components/desktop/ScreenPanel';
 import { FilesPanel } from '@/components/desktop/FilesPanel';
+import { BrowserPanel } from '@/components/desktop/BrowserPanel';
 import { useAvatarSettings } from '@/lib/avatarSettings';
 import { useSpeechInput } from '@/lib/useSpeechInput';
 import { useRecorderTranscribe } from '@/lib/useRecorderTranscribe';
@@ -27,9 +28,9 @@ interface DesktopCommand {
   created_at: string;
 }
 
-type Tab = 'commands' | 'assistant' | 'office' | 'whatsapp' | 'screen' | 'files' | 'terminals' | 'approvals';
+type Tab = 'commands' | 'assistant' | 'office' | 'whatsapp' | 'screen' | 'files' | 'browser' | 'terminals' | 'approvals';
 
-const TABS: Tab[] = ['commands', 'assistant', 'office', 'whatsapp', 'screen', 'files', 'terminals', 'approvals'];
+const TABS: Tab[] = ['commands', 'assistant', 'office', 'whatsapp', 'screen', 'files', 'browser', 'terminals', 'approvals'];
 
 // The notch's "Open in Rivly" link lands on /desktop?tab=assistant.
 function initialTab(): Tab {
@@ -283,6 +284,7 @@ export default function DesktopControlPage() {
                 ['whatsapp', 'WhatsApp'],
                 ['screen', 'Screen'],
                 ['files', 'Files'],
+                ['browser', 'Browser'],
                 ['terminals', 'Terminals'],
                 ['approvals', pendingApprovals > 0 ? `Approvals (${pendingApprovals})` : 'Approvals'],
               ] as [Tab, string][]
@@ -365,6 +367,8 @@ export default function DesktopControlPage() {
           {tab === 'screen' && ctx && <ScreenPanel ctx={ctx} />}
 
           {tab === 'files' && ctx && <FilesPanel ctx={ctx} />}
+
+          {tab === 'browser' && ctx && <BrowserPanel ctx={ctx} />}
 
           {tab === 'terminals' && ctx && (
             <TerminalsPanel ctx={ctx} shellConnected={shellStatus.data?.shell_connected ?? null} />
