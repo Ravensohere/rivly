@@ -282,6 +282,111 @@ relayRoutes.post('/devices/:deviceId/memory', async (c) => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
+// Family-care escalation sweep (G01-G12 / O02 restart-safe scheduler) — device-facing half.
+// family.ts's /occurrences and /occurrences/:occId/escalate-check are real but only reachable
+// via the global Better Auth session middleware (authMiddleware, c.get('userId')), which a
+// background desktop process never has. This route reuses the exact same device-secret auth as
+// /devices/:deviceId/memory above (deviceOwnerUserId resolved from desktop_devices, never from
+// anything the caller asserts) so Nova's scheduler.py can call ONE endpoint on an interval
+// instead of needing a user session or needing to track every reminder/occurrence id itself.
+// It performs the same two operations family.ts's per-id endpoints do, just batched across all
+// of this owner's reminders/occurrences: create any occurrence that's newly due today, then run
+// the identical dedup+consent escalation check (UNIQUE(occurrence_id) is still what prevents a
+// double escalation — this doesn't bypass that, it just triggers the same insert attempt).
+// ───────────────────────────────────────────────────────────────────────────
+
+interface SweepReminderRow {
+  id: string;
+  schedule_time: string;
+  schedule_days: string;
+  timezone: string;
+}
+
+function zonedParts(tz: string, date: Date) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'long',
+  });
+  const parts = Object.fromEntries(dtf.formatToParts(date).map((p) => [p.type, p.value])) as Record<string, string>;
+  return {
+    year: Number(parts.year), month: Number(parts.month), day: Number(parts.day),
+    hour: Number(parts.hour) % 24, minute: Number(parts.minute),
+    weekday: parts.weekday.toLowerCase(),
+  };
+}
+
+// Converts a wall-clock date/time *as read inside `tz`* to the UTC instant it represents, via
+// a double-pass offset probe (correct across DST since it samples the offset near the target
+// instant itself, not just "now").
+function zonedWallTimeToUtcMs(tz: string, year: number, month: number, day: number, hour: number, minute: number): number {
+  const asIfUtc = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const probeInTz = zonedParts(tz, new Date(asIfUtc));
+  const probeAsIfUtc = Date.UTC(probeInTz.year, probeInTz.month - 1, probeInTz.day, probeInTz.hour, probeInTz.minute, 0);
+  const offset = probeAsIfUtc - asIfUtc; // tz wall clock minus UTC wall clock, at that instant
+  return asIfUtc - offset;
+}
+
+relayRoutes.post('/devices/:deviceId/family/sweep', async (c) => {
+  const ownerUserId = c.get('deviceOwnerUserId');
+  if (!ownerUserId) {
+    return c.json({ error: 'This desktop is not connected to a Rivly account yet. Use "Connect to Rivly" first.' }, 403);
+  }
+
+  const now = new Date();
+  const { results: reminders } = await c.env.APP_DB.prepare(
+    'SELECT id, schedule_time, schedule_days, timezone FROM medicine_reminders WHERE owner_user_id = ? AND active = 1'
+  ).bind(ownerUserId).all<SweepReminderRow>();
+
+  let occurrencesCreated = 0;
+  for (const reminder of reminders) {
+    const [schedH, schedM] = (reminder.schedule_time || '').split(':').map((n) => parseInt(n, 10));
+    if (Number.isNaN(schedH) || Number.isNaN(schedM)) continue; // unparseable schedule: never fires, same stance as Nova's own scheduler.py
+    const tz = reminder.timezone || 'UTC';
+    let days: string[] = [];
+    try { days = JSON.parse(reminder.schedule_days || '[]'); } catch { days = []; }
+    const nowInTz = zonedParts(tz, now);
+    if (days.length && !days.map((d) => d.toLowerCase()).includes(nowInTz.weekday)) continue;
+    const scheduledMs = zonedWallTimeToUtcMs(tz, nowInTz.year, nowInTz.month, nowInTz.day, schedH, schedM);
+    if (scheduledMs > now.getTime()) continue; // today's dose time hasn't arrived yet in this reminder's own timezone
+
+    // Idempotent via the table's UNIQUE(reminder_id, scheduled_for) — a sweep that runs every
+    // few minutes only actually inserts once per reminder per day, same "fire once, not every
+    // tick" guarantee scheduler.py's catch-up policy gives on the Nova side.
+    const result = await c.env.APP_DB.prepare(
+      'INSERT OR IGNORE INTO medicine_occurrences (id, reminder_id, scheduled_for, created_at) VALUES (?, ?, ?, ?)'
+    ).bind(crypto.randomUUID(), reminder.id, new Date(scheduledMs).toISOString(), now.toISOString()).run();
+    if (result.meta.changes) occurrencesCreated++;
+  }
+
+  const { results: dueEscalations } = await c.env.APP_DB.prepare(
+    `SELECT o.id as occurrence_id, o.scheduled_for, r.escalate_after_minutes, r.escalation_contact_id
+       FROM medicine_occurrences o JOIN medicine_reminders r ON r.id = o.reminder_id
+       WHERE r.owner_user_id = ? AND o.status = 'pending'
+         AND r.escalate_after_minutes IS NOT NULL AND r.escalation_contact_id IS NOT NULL`
+  ).bind(ownerUserId).all<{ occurrence_id: string; scheduled_for: string; escalate_after_minutes: number; escalation_contact_id: string }>();
+
+  let escalationsCreated = 0;
+  for (const row of dueEscalations) {
+    const dueAt = new Date(row.scheduled_for).getTime() + row.escalate_after_minutes * 60_000;
+    if (now.getTime() < dueAt) continue;
+    const contact = await c.env.APP_DB.prepare('SELECT status FROM family_members WHERE id = ? AND owner_user_id = ?')
+      .bind(row.escalation_contact_id, ownerUserId).first<{ status: string }>();
+    if (!contact || contact.status !== 'accepted') continue;
+    try {
+      await c.env.APP_DB.prepare(
+        'INSERT INTO medicine_escalations (id, occurrence_id, contact_family_member_id, created_at) VALUES (?, ?, ?, ?)'
+      ).bind(crypto.randomUUID(), row.occurrence_id, row.escalation_contact_id, now.toISOString()).run();
+      escalationsCreated++;
+    } catch {
+      // UNIQUE(occurrence_id) violation — already escalated by a previous sweep or the manual
+      // per-occurrence endpoint. Deduped, not an error (identical stance to escalate-check above).
+    }
+  }
+
+  return c.json({ occurrences_created: occurrencesCreated, escalations_created: escalationsCreated });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
 // Browser-assisted pairing — desktop-facing half. The browser-facing approval
 // endpoints (which need a verified Better Auth identity) live in routes/pairing.ts,
 // mounted under /api/pair so they inherit the global authMiddleware; these two
