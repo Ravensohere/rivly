@@ -160,7 +160,11 @@ export function FamilyPanel() {
 
   return (
     <div className="w-full flex flex-col gap-4">
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
 
       {pending.length > 0 && (
         <SectionCard title="Due now" icon={<Bell className="w-4 h-4 text-primary" />}>
@@ -205,9 +209,16 @@ export function FamilyPanel() {
           </p>
         )}
         <div className="flex gap-2">
-          <Input placeholder="Name" value={inviteName} onChange={(e) => setInviteName(e.target.value)} className="rounded-full" />
+          <Input
+            placeholder="Name"
+            aria-label="Family member's name"
+            value={inviteName}
+            onChange={(e) => setInviteName(e.target.value)}
+            className="rounded-full"
+          />
           <Input
             placeholder="Relationship (optional)"
+            aria-label="Relationship (optional)"
             value={inviteRelationship}
             onChange={(e) => setInviteRelationship(e.target.value)}
             className="rounded-full"
@@ -231,11 +242,30 @@ export function FamilyPanel() {
           </div>
         ))}
         <div className="flex flex-wrap gap-2">
-          <Input placeholder="Label (e.g. Blood pressure pill)" value={reminderLabel} onChange={(e) => setReminderLabel(e.target.value)} className="rounded-full" />
-          <Input placeholder="Dosage (e.g. 1 tablet after breakfast)" value={reminderDosage} onChange={(e) => setReminderDosage(e.target.value)} className="rounded-full" />
-          <Input placeholder="Time (e.g. 08:00)" value={reminderTime} onChange={(e) => setReminderTime(e.target.value)} className="rounded-full w-28" />
+          <Input
+            placeholder="Label (e.g. Blood pressure pill)"
+            aria-label="Reminder label"
+            value={reminderLabel}
+            onChange={(e) => setReminderLabel(e.target.value)}
+            className="rounded-full"
+          />
+          <Input
+            placeholder="Dosage (e.g. 1 tablet after breakfast)"
+            aria-label="Dosage instructions"
+            value={reminderDosage}
+            onChange={(e) => setReminderDosage(e.target.value)}
+            className="rounded-full"
+          />
+          <Input
+            placeholder="Time (e.g. 08:00)"
+            aria-label="Schedule time"
+            value={reminderTime}
+            onChange={(e) => setReminderTime(e.target.value)}
+            className="rounded-full w-28"
+          />
           {acceptedMembers.length > 0 && (
             <select
+              aria-label="Reminder is for"
               value={reminderFor}
               onChange={(e) => setReminderFor(e.target.value)}
               className="rounded-full border border-border bg-background px-3 text-sm"

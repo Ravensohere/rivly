@@ -178,7 +178,7 @@ describe('DesktopControlPage', () => {
     pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
     presenceResult = { data: false, error: null, refresh: vi.fn() };
     render(<DesktopControlPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant' }));
     expect(screen.getByTestId('assistant-panel')).toHaveTextContent('online:false');
   });
 
@@ -186,7 +186,7 @@ describe('DesktopControlPage', () => {
     pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
     presenceResult = { data: true, error: null, refresh: vi.fn() };
     render(<DesktopControlPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant' }));
     expect(screen.getByTestId('assistant-panel')).toHaveTextContent('online:true');
   });
 
@@ -226,7 +226,7 @@ describe('DesktopControlPage', () => {
   it('switches to the Office tab and renders OfficePanel', () => {
     pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
     render(<DesktopControlPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Office' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Office' }));
     expect(screen.getByTestId('office-panel')).toBeInTheDocument();
   });
 
@@ -234,7 +234,7 @@ describe('DesktopControlPage', () => {
     pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
     shellStatusResult = { data: { shell_connected: false }, error: null, refresh: vi.fn() };
     render(<DesktopControlPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Terminals' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Terminals' }));
     expect(screen.getByTestId('terminals-panel')).toHaveTextContent('shell:false');
   });
 
@@ -242,7 +242,7 @@ describe('DesktopControlPage', () => {
     pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
     approvalsResult = { data: [{ id: 1, pane_id: null, action_description: 'rm -rf', risk_level: 'high', status: 'pending' }], error: null, refresh: vi.fn() };
     render(<DesktopControlPage />);
-    expect(screen.getByRole('button', { name: 'Approvals (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Approvals (1)' })).toBeInTheDocument();
   });
 
   // ── Contrast fix (AA, computed by hand — see card handoff) ─────────────────
@@ -270,7 +270,7 @@ describe('DesktopControlPage', () => {
   it('fixes the sub-AA inactive-tab label color', () => {
     pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' };
     render(<DesktopControlPage />);
-    const node = screen.getByRole('button', { name: 'Office' });
+    const node = screen.getByRole('tab', { name: 'Office' });
     expect(node.className).not.toContain('text-muted-foreground');
     expect(node.className).toContain(FIXED_MUTED);
   });

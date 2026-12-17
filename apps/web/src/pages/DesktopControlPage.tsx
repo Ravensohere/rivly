@@ -293,7 +293,11 @@ export default function DesktopControlPage() {
               </Button>
             </div>
           )}
-          {stopError && <p className="text-xs text-destructive w-full px-1">{stopError}</p>}
+          {stopError && (
+            <p role="alert" className="text-xs text-destructive w-full px-1">
+              {stopError}
+            </p>
+          )}
 
           {/* A08/A12: real per-tool readiness (tesseract, LibreOffice, Ollama, uiohook, ...)
               instead of a guessed "connected" — see backend/health.py. */}
@@ -335,7 +339,7 @@ export default function DesktopControlPage() {
             </div>
           )}
 
-          <div className="w-full flex rounded-full border border-border p-1 text-sm">
+          <div className="w-full flex rounded-full border border-border p-1 text-sm" role="tablist" aria-label="Desktop control sections">
             {(
               [
                 ['commands', 'Commands'],
@@ -353,6 +357,8 @@ export default function DesktopControlPage() {
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={tab === id}
                 onClick={() => setTab(id)}
                 className={`flex-1 py-1.5 rounded-full transition-colors ${
                   tab === id
