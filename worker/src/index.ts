@@ -30,6 +30,7 @@ import focusRoomsRoutes from './routes/focusRooms';
 import googleOauthRoutes from './routes/googleOauth';
 import feedbackRoutes from './routes/feedback';
 import familyRoutes from './routes/family';
+import accountRoutes from './routes/account';
 import { handleRivaLiveWebSocket } from './routes/riva-live';
 import { createAuth } from './auth';
 
@@ -124,6 +125,7 @@ app.route('/api/data/focus-rooms', focusRoomsRoutes);
 app.route('/api/google-oauth', googleOauthRoutes);
 app.route('/api/feedback', feedbackRoutes);
 app.route('/api/family', familyRoutes);
+app.route('/api/account', accountRoutes);
 // Browser-facing pairing approval - needs the verified Better Auth identity, so
 // this one deliberately IS under /api/* (see routes/pairing.ts).
 app.route('/api/pair', pairingRoutes);
