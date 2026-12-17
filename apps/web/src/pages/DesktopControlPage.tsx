@@ -57,6 +57,14 @@ interface SystemStatus {
   automation?: { paused: boolean; paused_at: number | null; reason: string | null };
 }
 
+// A08 (backend/health.py): one honest status per runtime/model/device dependency.
+interface HealthCheck {
+  check: string;
+  status: 'ok' | 'missing' | 'not_configured' | 'error';
+  detail: string;
+  repair_action: string | null;
+}
+
 /**
  * Remote control for your desktop assistant: say or type a command (runs through the same engine
  * as a spoken command at the PC), watch and drive coding terminals, and approve risky actions.
@@ -111,6 +119,17 @@ export default function DesktopControlPage() {
     15000,
     active && online,
   );
+
+  // A08/A12: capability readiness, not CPU/battery telemetry — checked much less often since
+  // tesseract/LibreOffice/Ollama/etc. don't flip state between one poll and the next.
+  const [healthOpen, setHealthOpen] = useState(false);
+  const health = usePolled<{ checks: HealthCheck[] }>(
+    () => desktopCall<{ checks: HealthCheck[] }>(ctx!, { method: 'GET', path: '/system/health' }),
+    120000,
+    active && online,
+  );
+  const healthChecks = health.data?.checks ?? [];
+  const healthIssues = healthChecks.filter((c) => c.status !== 'ok');
 
   const [stopBusy, setStopBusy] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
@@ -274,6 +293,46 @@ export default function DesktopControlPage() {
             </div>
           )}
           {stopError && <p className="text-xs text-destructive w-full px-1">{stopError}</p>}
+
+          {/* A08/A12: real per-tool readiness (tesseract, LibreOffice, Ollama, uiohook, ...)
+              instead of a guessed "connected" — see backend/health.py. */}
+          {online && healthChecks.length > 0 && (
+            <div className="w-full px-1 text-xs">
+              <button
+                type="button"
+                className="flex items-center gap-2 text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] hover:text-foreground"
+                onClick={() => setHealthOpen((v) => !v)}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${healthIssues.length === 0 ? 'bg-green-500' : 'bg-amber-500'}`}
+                />
+                {healthIssues.length === 0
+                  ? 'All capabilities ready'
+                  : `${healthIssues.length} ${healthIssues.length === 1 ? 'capability needs' : 'capabilities need'} attention`}
+                <span className="underline">{healthOpen ? 'hide' : 'details'}</span>
+              </button>
+              {healthOpen && (
+                <ul className="mt-1 space-y-1">
+                  {healthChecks.map((c) => (
+                    <li key={c.check} className="flex flex-col gap-0.5 border-l-2 border-border pl-2">
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${c.status === 'ok' ? 'bg-green-500' : c.status === 'not_configured' ? 'bg-muted-foreground' : 'bg-amber-500'}`}
+                        />
+                        <span className="font-medium">{c.check.replace(/_/g, ' ')}</span>
+                      </span>
+                      <span className="text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]">{c.detail}</span>
+                      {c.repair_action && (
+                        <span className="text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]">
+                          Fix: {c.repair_action}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <div className="w-full flex rounded-full border border-border p-1 text-sm">
             {(
