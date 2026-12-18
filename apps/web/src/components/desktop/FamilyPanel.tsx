@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SectionCard } from '@/components/desktop-settings/SectionCard';
 import { api } from '@/lib/api';
-import { HeartPulse, UserPlus, Bell, Check } from 'lucide-react';
+import { HeartPulse, UserPlus, Bell, Check, HelpCircle } from 'lucide-react';
 
 const MUTED = 'text-muted-foreground';
 
@@ -153,6 +153,35 @@ export function FamilyPanel() {
     }
   }
 
+  // G07-G09: text-only assistant help, kept here since it's scoped to this account's family
+  // context (a member's preferred language for recipes), not a general chat surface.
+  type AssistMode = 'recipe' | 'app-guidance' | 'health-explain';
+  const [assistMode, setAssistMode] = useState<AssistMode>('recipe');
+  const [assistQuery, setAssistQuery] = useState('');
+  const [assistFor, setAssistFor] = useState('');
+  const [assistBusy, setAssistBusy] = useState(false);
+  const [assistResult, setAssistResult] = useState<{ response: string; disclaimer?: string } | null>(null);
+
+  async function runAssist() {
+    if (!assistQuery.trim()) return;
+    setAssistBusy(true);
+    setError(null);
+    setAssistResult(null);
+    try {
+      const result =
+        assistMode === 'recipe'
+          ? await api.family.assistRecipe(assistQuery.trim(), assistFor || undefined)
+          : assistMode === 'app-guidance'
+            ? await api.family.assistAppGuidance(assistQuery.trim())
+            : await api.family.assistHealthExplain(assistQuery.trim());
+      setAssistResult(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAssistBusy(false);
+    }
+  }
+
   if (loading) return <p className={`text-sm ${MUTED} text-center`}>Loading family care…</p>;
 
   const pending = overview.filter((row) => row.status === 'pending');
@@ -286,6 +315,72 @@ export function FamilyPanel() {
             Add
           </Button>
         </div>
+      </SectionCard>
+
+      <SectionCard title="Ask for help" icon={<HelpCircle className="w-4 h-4 text-primary" />}>
+        <div className="flex gap-2 text-xs">
+          {(
+            [
+              ['recipe', 'Recipe'],
+              ['app-guidance', 'App guidance'],
+              ['health-explain', 'Explain a health report'],
+            ] as [AssistMode, string][]
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => {
+                setAssistMode(mode);
+                setAssistResult(null);
+              }}
+              className={`px-3 py-1 rounded-full ${
+                assistMode === mode ? 'bg-primary text-primary-foreground' : `border border-border ${MUTED}`
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {assistMode === 'recipe' && acceptedMembers.length > 0 && (
+          <select
+            aria-label="Recipe is for"
+            value={assistFor}
+            onChange={(e) => setAssistFor(e.target.value)}
+            className="rounded-full border border-border bg-background px-3 text-sm self-start"
+          >
+            <option value="">For myself</option>
+            {acceptedMembers.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <textarea
+          aria-label={
+            assistMode === 'recipe' ? 'What do you want to cook' : assistMode === 'app-guidance' ? 'What do you need help with' : 'Paste the health-report text'
+          }
+          placeholder={
+            assistMode === 'recipe'
+              ? 'e.g. a simple dal for dinner'
+              : assistMode === 'app-guidance'
+                ? 'e.g. how do I video call on WhatsApp'
+                : 'Paste the report text here'
+          }
+          value={assistQuery}
+          onChange={(e) => setAssistQuery(e.target.value)}
+          rows={3}
+          className="rounded-xl border border-border bg-background px-3 py-2 text-sm w-full"
+        />
+        <Button className="rounded-full self-start" disabled={assistBusy || !assistQuery.trim()} onClick={runAssist}>
+          {assistBusy ? 'Asking…' : 'Ask'}
+        </Button>
+        {assistResult && (
+          <div className="text-sm whitespace-pre-wrap border-l-2 border-border pl-2">
+            {assistResult.response}
+            {assistResult.disclaimer && <p className={`text-xs ${MUTED} mt-1`}>{assistResult.disclaimer}</p>}
+          </div>
+        )}
       </SectionCard>
     </div>
   );

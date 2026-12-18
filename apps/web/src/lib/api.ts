@@ -205,6 +205,12 @@ export const api = {
       }),
     overview: () => fetchWithAuth('/family/overview'),
     entitlements: () => fetchWithAuth('/family/entitlements'),
+    assistRecipe: (query: string, family_member_id?: string) =>
+      fetchWithAuth('/family/assist/recipe', { method: 'POST', body: JSON.stringify({ query, family_member_id }) }),
+    assistAppGuidance: (query: string) =>
+      fetchWithAuth('/family/assist/app-guidance', { method: 'POST', body: JSON.stringify({ query }) }),
+    assistHealthExplain: (report_text: string) =>
+      fetchWithAuth('/family/assist/health-explain', { method: 'POST', body: JSON.stringify({ report_text }) }),
   },
 
   mail: {

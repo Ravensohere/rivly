@@ -15,6 +15,9 @@ vi.mock('@/lib/api', () => ({
       ack: vi.fn(),
       overview: vi.fn(),
       entitlements: vi.fn(),
+      assistRecipe: vi.fn(),
+      assistAppGuidance: vi.fn(),
+      assistHealthExplain: vi.fn(),
     },
   },
 }));
@@ -101,5 +104,36 @@ describe('FamilyPanel', () => {
     render(<FamilyPanel />);
 
     expect(await screen.findByText('network down')).toBeInTheDocument();
+  });
+
+  it('asks for a recipe (default assist mode) and shows the response', async () => {
+    (api.family.assistRecipe as any).mockResolvedValue({ response: 'Simple dal: ...' });
+
+    render(<FamilyPanel />);
+    await screen.findByText('No reminders set up yet.');
+
+    fireEvent.change(screen.getByLabelText('What do you want to cook'), { target: { value: 'a simple dal' } });
+    fireEvent.click(screen.getByText('Ask'));
+
+    await waitFor(() => expect(api.family.assistRecipe).toHaveBeenCalledWith('a simple dal', undefined));
+    expect(await screen.findByText('Simple dal: ...')).toBeInTheDocument();
+  });
+
+  it('switches to health-report explain mode and shows the disclaimer', async () => {
+    (api.family.assistHealthExplain as any).mockResolvedValue({
+      response: 'Your cholesterol is within range.',
+      disclaimer: 'This is a plain-language explanation, not a diagnosis.',
+    });
+
+    render(<FamilyPanel />);
+    await screen.findByText('No reminders set up yet.');
+
+    fireEvent.click(screen.getByText('Explain a health report'));
+    fireEvent.change(screen.getByLabelText('Paste the health-report text'), { target: { value: 'LDL: 95 mg/dL' } });
+    fireEvent.click(screen.getByText('Ask'));
+
+    await waitFor(() => expect(api.family.assistHealthExplain).toHaveBeenCalledWith('LDL: 95 mg/dL'));
+    expect(await screen.findByText('Your cholesterol is within range.')).toBeInTheDocument();
+    expect(screen.getByText('This is a plain-language explanation, not a diagnosis.')).toBeInTheDocument();
   });
 });
