@@ -17,6 +17,17 @@ const WORKER_ROOT =
  * `Authorization: Bearer <token>` on every request - same header shape
  * apps/web/src/lib/api.ts's fetchWithAuth already used for Supabase tokens,
  * just a different issuer now.
+ *
+ * TYPE NOTE - why callers pass `{}` / `{ query: {} }`:
+ * better-auth derives each client action's signature from conditional types that
+ * must distinguish `T` from `T | undefined`. tsconfig.app.json sets
+ * `strict: false`, so strictNullChecks is off, those conditionals can't resolve,
+ * and every "optional" first argument comes out REQUIRED - e.g. signOut's
+ * `{ callbackURL?, disableRedirect?, state? }` and getSession's `{ query: {...} }`,
+ * whose own fields stay optional. Passing an empty object is therefore both
+ * type-correct and a runtime no-op (no options, no query params appended).
+ * Turning strictNullChecks on is the real cure, but it surfaces ~17 unrelated
+ * null-safety errors across the app and needs its own change.
  */
 export const authClient = createAuthClient({
   baseURL: WORKER_ROOT,

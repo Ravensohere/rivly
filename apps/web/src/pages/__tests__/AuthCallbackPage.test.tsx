@@ -60,20 +60,29 @@ function renderAt(path: string) {
 const fakeSession = { userId: 'user-1' };
 const originalLocation = window.location;
 
+/**
+ * `Window.location` is declared with a `string & Location` setter (so that
+ * `window.location = 'url'` typechecks), which nothing can actually satisfy:
+ * the stand-in object failed it, and so did restoring the real Location below -
+ * that restore is where the TS2322 came from. Redefining the property instead
+ * typechecks on its own, so both `@ts-expect-error`s are gone rather than moved.
+ * Writable + configurable keeps the page's own `.href` writes and the restore working.
+ */
+const setLocation = (value: unknown) =>
+  Object.defineProperty(window, 'location', { value, writable: true, configurable: true });
+
 beforeEach(() => {
   vi.useFakeTimers();
   mockNavigate.mockClear();
   mockGetSession.mockReset();
   localStorage.clear();
-  // @ts-expect-error -- jsdom location is reassignable for this narrow test need
-  delete window.location;
-  // @ts-expect-error -- minimal stand-in; only `.href` is read/written by this page
-  window.location = { ...originalLocation, href: '' };
+  // Minimal stand-in; only `.href` is read/written by this page.
+  setLocation({ ...originalLocation, href: '' });
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  window.location = originalLocation;
+  setLocation(originalLocation);
   localStorage.clear();
 });
 

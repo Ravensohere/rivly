@@ -42,7 +42,8 @@ export default function ResetPasswordPage() {
       setLinkState('valid');
     };
 
-    authClient.getSession().then(({ data }) => {
+    // `{ query: {} }` = default session lookup; see @/lib/authClient's type note.
+    authClient.getSession({ query: {} }).then(({ data }) => {
       if (data?.session) markValid();
     });
 

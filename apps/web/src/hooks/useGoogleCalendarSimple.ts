@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { connectGoogleOffline } from '@/lib/googleConnect';
 
 export function useGoogleCalendarSimple() {
-  const { user, session } = useAuthContext();
+  const { user } = useAuthContext();
   const queryClient = useQueryClient();
   const [isConnected, setIsConnected] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,91 +66,47 @@ export function useGoogleCalendarSimple() {
     }
   };
 
-  const saveTokens = async (tokens: {
-    access_token: string;
-    refresh_token?: string;
-    expires_at: string;
-  }) => {
-    if (!user) return;
-
-    try {
-      // Get user email from Google
-      const userInfoResponse = await fetch(
-        'https://www.googleapis.com/oauth2/v2/userinfo',
-        {
-          headers: {
-            Authorization: `Bearer ${tokens.access_token}`,
-          },
-        }
-      );
-      const userInfo = await userInfoResponse.json();
-
-      await api.googleCalendarConnection.save({
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token ?? null,
-        expires_at: tokens.expires_at,
-        email: userInfo.email,
-      });
-    } catch (err) {
-      console.error('Error saving tokens:', err);
-      throw err;
-    }
-  };
-
+  /**
+   * The stored connection is the ONLY access-token source.
+   *
+   * Every method below used to fall back to `session.provider_token` when the
+   * DB row was empty. That was a Supabase-era field: `supabase.auth`'s session
+   * carried the provider's OAuth access token inline. Better Auth's session does
+   * not, nothing in this codebase ever populated it (grep: the only mentions
+   * were these reads), so those branches had been dead at runtime since the
+   * migration - they never once ran. Removed rather than re-pointed, because the
+   * offline auth-code flow documented on connectCalendar above deliberately
+   * replaced that implicit token: it is the only flow that yields a refresh
+   * token, and the worker refreshes it server-side. A missing connection is now
+   * simply a missing connection, which is what the empty returns already meant.
+   */
   const getCalendarEvents = useCallback(async (timeMin: string, timeMax: string) => {
     if (!user) return [];
 
-    let accessToken: string | null = null;
-
     try {
-      // 1. Try getting from DB
       const { connection } = await api.googleCalendarConnection.get();
-
-      accessToken = connection?.access_token || null;
-
-      // 2. Fallback to session token if DB is empty but session exists
-      if (!accessToken && session?.provider_token) {
-        accessToken = session.provider_token;
-      }
+      const accessToken = connection?.access_token || null;
 
       if (!accessToken) return [];
 
-      const fetchEvents = async (token: string) => {
-        return fetch(
-          `https://www.googleapis.com/calendar/v3/calendars/primary/events?` +
-            new URLSearchParams({
-              timeMin,
-              timeMax,
-              singleEvents: 'true',
-              orderBy: 'startTime',
-            }),
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
-      };
-
-      let response = await fetchEvents(accessToken);
-
-      // 3. Handle 401 - Retry with session token if we weren't already using it
-      if (response.status === 401 && session?.provider_token && accessToken !== session.provider_token) {
-        console.log('[GoogleCalendarSimple] Token expired, retrying with session token...');
-        response = await fetchEvents(session.provider_token);
-
-        // If successful, update the legacy DB connection with the fresh token
-        if (response.ok) {
-          saveTokens({
-            access_token: session.provider_token,
-            expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
-          }).catch(console.error);
+      const response = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events?` +
+          new URLSearchParams({
+            timeMin,
+            timeMax,
+            singleEvents: 'true',
+            orderBy: 'startTime',
+          }),
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
         }
-      }
+      );
 
       if (!response.ok) {
         if (response.status === 401) {
-           console.warn('[GoogleCalendarSimple] API returned 401 even after retry');
+           console.warn('[GoogleCalendarSimple] API returned 401 for the stored token');
            await disconnectCalendar(); // Force disconnect to remove invalid token
            setIsConnected(false);
         }
@@ -163,7 +119,7 @@ export function useGoogleCalendarSimple() {
       console.error('[GoogleCalendarSimple] Error fetching events:', err);
       return [];
     }
-  }, [user, session]);
+  }, [user]);
 
   const createCalendarEvent = useCallback(async (event: {
     title: string;
@@ -174,18 +130,9 @@ export function useGoogleCalendarSimple() {
   }) => {
     if (!user) return null;
 
-    let accessToken: string | null = null;
-
     try {
-      // 1. Get from DB
       const { connection } = await api.googleCalendarConnection.get();
-
-      accessToken = connection?.access_token || null;
-
-      // 2. Fallback
-      if (!accessToken && session?.provider_token) {
-        accessToken = session.provider_token;
-      }
+      const accessToken = connection?.access_token || null;
 
       if (!accessToken) return null;
 
@@ -225,23 +172,14 @@ export function useGoogleCalendarSimple() {
       console.error('[GoogleCalendarSimple] Error creating event:', err);
       return null;
     }
-  }, [user, session]);
+  }, [user]);
 
   const deleteCalendarEvent = useCallback(async (eventId: string) => {
     if (!user) return false;
 
-    let accessToken: string | null = null;
-
     try {
-      // 1. Get from DB
       const { connection } = await api.googleCalendarConnection.get();
-
-      accessToken = connection?.access_token || null;
-
-      // 2. Fallback
-      if (!accessToken && session?.provider_token) {
-        accessToken = session.provider_token;
-      }
+      const accessToken = connection?.access_token || null;
 
       if (!accessToken) return false;
 
@@ -260,7 +198,7 @@ export function useGoogleCalendarSimple() {
       console.error('[GoogleCalendarSimple] Error deleting event:', err);
       return false;
     }
-  }, [user, session]);
+  }, [user]);
 
   const updateCalendarEvent = useCallback(async (eventId: string, updates: {
     title?: string;
@@ -270,18 +208,9 @@ export function useGoogleCalendarSimple() {
   }) => {
     if (!user) return null;
 
-    let accessToken: string | null = null;
-
     try {
-      // 1. Get from DB
       const { connection } = await api.googleCalendarConnection.get();
-
-      accessToken = connection?.access_token || null;
-
-      // 2. Fallback
-      if (!accessToken && session?.provider_token) {
-        accessToken = session.provider_token;
-      }
+      const accessToken = connection?.access_token || null;
 
       if (!accessToken) return null;
 
@@ -322,12 +251,13 @@ export function useGoogleCalendarSimple() {
       console.error('[GoogleCalendarSimple] Error updating event:', err);
       return null;
     }
-  }, [user, session]);
+  }, [user]);
 
   // Wrapper for fetching events that updates state
   const fetchGoogleEvents = useCallback(async (date: Date) => {
-    // Note: We removed the isConnected check here because we want to attempt connection via session token
-    // even if the DB connection is invalid/missing initially.
+    // No isConnected guard: getCalendarEvents reads the stored connection itself
+    // and returns [] when there is none, so the local flag would only add a stale
+    // gate in front of it.
 
     try {
       // Get start and end of day

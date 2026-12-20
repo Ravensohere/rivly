@@ -32,7 +32,7 @@ export function TimeGreeting({ hasCheckedIn = true, onOpenCheckIn }: TimeGreetin
   const { greeting, Icon, color } = useMemo(getTimeConfig, []);
 
   const displayName = (!isGuest && user)
-    ? (profile?.name || user.user_metadata?.full_name || user.user_metadata?.name || localName)
+    ? (profile?.name || user.user_metadata?.full_name || localName)
     : (localName || 'Guest');
 
   const firstName = firstNameOf(displayName);

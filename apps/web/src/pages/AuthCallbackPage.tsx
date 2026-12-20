@@ -46,7 +46,9 @@ export default function AuthCallbackPage() {
         // Wait a small amount for the redirect's own effects to settle
         await new Promise(resolve => setTimeout(resolve, 500));
 
-        const { data, error: sessionError } = await authClient.getSession();
+        // `{ query: {} }` = default session lookup; see the type note in
+        // @/lib/authClient for why this argument cannot be omitted.
+        const { data, error: sessionError } = await authClient.getSession({ query: {} });
 
         if (sessionError) {
           console.error('[AuthCallback] Session error:', sessionError);
@@ -77,7 +79,7 @@ export default function AuthCallbackPage() {
           // Wait a moment and check again
           await new Promise(resolve => setTimeout(resolve, 1500));
 
-          const { data: retryData, error: retryError } = await authClient.getSession();
+          const { data: retryData, error: retryError } = await authClient.getSession({ query: {} });
 
           if (retryError || !retryData?.session) {
             console.error('[AuthCallback] Retry failed:', retryError);

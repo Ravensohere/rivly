@@ -154,19 +154,28 @@ function renderPage() {
 const originalLocation = window.location;
 let mockReload: ReturnType<typeof vi.fn>;
 
+/**
+ * `Window.location` is declared with a `string & Location` setter (so that
+ * `window.location = 'url'` typechecks), which nothing can actually satisfy:
+ * the stand-in object failed it, and so did restoring the real Location below -
+ * that restore is where the TS2322 came from. Redefining the property instead
+ * typechecks on its own, so both `@ts-expect-error`s are gone rather than moved.
+ * Writable + configurable keeps the page's own `.href` writes and the restore working.
+ */
+const setLocation = (value: unknown) =>
+  Object.defineProperty(window, 'location', { value, writable: true, configurable: true });
+
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   setupDefaultMocks();
   mockReload = vi.fn();
-  // @ts-expect-error -- jsdom location is reassignable for this narrow test need
-  delete window.location;
-  // @ts-expect-error -- minimal stand-in; only `.href`/`.reload` are used by this page
-  window.location = { ...originalLocation, href: '', reload: mockReload };
+  // Minimal stand-in; only `.href`/`.reload` are used by this page.
+  setLocation({ ...originalLocation, href: '', reload: mockReload });
 });
 
 afterEach(() => {
-  window.location = originalLocation;
+  setLocation(originalLocation);
   vi.useRealTimers();
 });
 

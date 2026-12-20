@@ -125,7 +125,10 @@ vi.mock('@/contexts/EventsLedgerContext', () => ({
 // test below asserts it is not actually called.
 const useFocusTotalsMock = vi.fn(() => ({ today: { minutes: 0 }, focusStreak: 0, totalSessions: 0 }));
 vi.mock('@/hooks/useFocusTotals', () => ({
-  useFocusTotals: (...args: unknown[]) => useFocusTotalsMock(...args),
+  // useFocusTotalsMock declares no parameters, so spreading an `unknown[]` into
+  // it could never typecheck - and forwarding was pointless anyway: the only
+  // assertion on it is `.not.toHaveBeenCalled()`, which never inspects arguments.
+  useFocusTotals: () => useFocusTotalsMock(),
 }));
 
 vi.mock('@/hooks/useParkedThoughts', () => ({

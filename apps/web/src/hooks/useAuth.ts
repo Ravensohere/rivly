@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import type { User } from 'better-auth';
 import { authClient, clearBearerToken } from '@/lib/authClient';
 import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
@@ -43,7 +44,13 @@ export function useAuth() {
   } | null>(null);
   const { toast } = useToast();
 
-  const { data: betterAuthSession } = authClient.useSession();
+  // better-auth builds its client types out of conditional types that have to
+  // tell `T` apart from `T | undefined`, so with strictNullChecks off (see
+  // tsconfig.app.json) they all collapse - `useSession().data` lands on `never`.
+  // `never` is assignable to every type, so naming the real runtime shape with
+  // better-auth's own exported `User` restores what inference dropped. No cast.
+  const { data: sessionData } = authClient.useSession();
+  const betterAuthSession: { user: User } | null = sessionData;
 
   // authClient.useSession() re-renders on every background refetch (focus,
   // storage broadcast, etc.) even when the session is unchanged - better-auth
@@ -119,7 +126,8 @@ export function useAuth() {
     if (status.status === 'approved') return false;
 
     console.warn(`[auth] Blocked sign-in: waitlist status "${status.status}"`);
-    await authClient.signOut();
+    // `{}` = no sign-out options; see the inference note in @/lib/authClient.
+    await authClient.signOut({});
     clearBearerToken();
     setProfile(null);
     setLoading(false);
@@ -280,7 +288,7 @@ export function useAuth() {
     }
 
     setProfile(null);
-    authClient.signOut().catch(() => {});
+    authClient.signOut({}).catch(() => {});
     window.location.href = '/';
 
     return {};

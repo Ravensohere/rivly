@@ -173,7 +173,14 @@ export function useCashfree(): UseCashfreeReturn {
         orderCurrency: orderData.orderCurrency,
         customerName: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Customer',
         customerEmail: user?.email || '',
-        customerPhone: user?.phone || '9999999999',
+        // KNOWN GAP (needs a product decision, not a code fix): nothing in this
+        // app holds the customer's phone number. Supabase Auth exposed
+        // `user.phone`; better-auth's User has no such field and the worker does
+        // not enable its phoneNumber plugin, so the old `user?.phone ||` read was
+        // always undefined and every real order already went out with this
+        // placeholder. Options: collect the phone at checkout, reuse the one the
+        // waitlist form already captures, or enable better-auth's phoneNumber plugin.
+        customerPhone: '9999999999',
         redirectMode: 'modal',
         mode: 'cardless', // Shows all payment modes
         elements: {
