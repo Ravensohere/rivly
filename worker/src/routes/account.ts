@@ -21,7 +21,7 @@ const accountRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
 const BUNDLE_VERSION = 1;
 
-interface ExportCounts {
+export interface ExportCounts {
   tasks: number;
   events: number;
   focus_sessions: number;

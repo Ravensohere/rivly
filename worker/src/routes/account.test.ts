@@ -1,7 +1,19 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Variables } from '../types';
-import accountRoutes from './account';
+import accountRoutes, { type ExportCounts } from './account';
+
+interface ExportBundle {
+  bundle_version: number;
+  profile: { name: string; riva_memory: Record<string, unknown> } | null;
+  tasks: Array<Record<string, unknown>>;
+  counts: ExportCounts;
+}
+
+interface ImportResult {
+  verified: boolean;
+  counts: ExportCounts;
+}
 
 /**
  * Purpose-built in-memory D1 stand-in for exactly the SQL shapes account.ts issues (same
@@ -128,7 +140,6 @@ function buildApp(db: ReturnType<typeof createFakeD1>, userId: string) {
     await next();
   });
   app.route('/account', accountRoutes);
-  // @ts-expect-error fake D1 only implements the subset of the API this route file uses
   return { app, env: { APP_DB: db } };
 }
 
@@ -168,7 +179,7 @@ describe('account export/import', () => {
     const { app, env } = buildApp(db, userId);
     const res = await app.request('/account/export', {}, env);
     expect(res.status).toBe(200);
-    const bundle = await res.json();
+    const bundle = (await res.json()) as ExportBundle;
 
     expect(bundle.bundle_version).toBe(1);
     expect(bundle.profile.name).toBe('Alice');
@@ -190,7 +201,7 @@ describe('account export/import', () => {
   it('round-trips export -> import into a fresh account with matching counts and remapped ids', async () => {
     const { app, env } = buildApp(db, userId);
     const exportRes = await app.request('/account/export', {}, env);
-    const bundle = await exportRes.json();
+    const bundle = (await exportRes.json()) as ExportBundle;
 
     // Fresh account: empty tables, different user id.
     const freshDb = createFakeD1({ profiles: [], tasks: [], events: [], focus_sessions: [], credit_transactions: [], family_members: [], medicine_reminders: [], medicine_occurrences: [] });
@@ -203,7 +214,7 @@ describe('account export/import', () => {
       body: JSON.stringify({ bundle }),
     }, freshEnv);
     expect(importRes.status).toBe(200);
-    const result = await importRes.json();
+    const result = (await importRes.json()) as ImportResult;
 
     expect(result.verified).toBe(true);
     expect(result.counts).toEqual(bundle.counts);
@@ -227,7 +238,7 @@ describe('account export/import', () => {
 
     // Re-exporting the fresh account reconciles back to the same counts (A11's "restore test").
     const reExportRes = await freshApp.request('/account/export', {}, freshEnv);
-    const reExported = await reExportRes.json();
+    const reExported = (await reExportRes.json()) as ExportBundle;
     expect(reExported.counts).toEqual(bundle.counts);
   });
 
