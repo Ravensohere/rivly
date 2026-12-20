@@ -40,3 +40,71 @@ jobs:
 
       - name: Build web
         run: npm run build -w @vivly/web
+
+  # Mobile wrappers build in parallel with `verify` — they share this workflow's
+  # `on:` triggers and concurrency group, and neither gates the other.
+  android-build:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # android/app/capacitor.build.gradle pins source/target compatibility to 21.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web
+        run: npm run build -w @vivly/web
+
+      - name: Sync Android
+        run: npx cap sync android
+
+      - name: Assemble debug APK
+        working-directory: android
+        # gradlew is committed without the exec bit (authored on Windows,
+        # core.filemode=false), so set it here rather than rewriting the tree.
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+  ios-build:
+    name: iOS simulator build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web
+        run: npm run build -w @vivly/web
+
+      # Capacitor 8 wires iOS plugins through Swift Package Manager: the generated
+      # project has no Podfile and no .xcworkspace, so there is nothing to
+      # `pod install`. Sync also rewrites Package.swift for the host platform.
+      - name: Sync iOS
+        run: npx cap sync ios
+
+      - name: Build iOS app (simulator, unsigned)
+        run: |
+          xcodebuild -list -project ios/App/App.xcodeproj
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -sdk iphonesimulator -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build
