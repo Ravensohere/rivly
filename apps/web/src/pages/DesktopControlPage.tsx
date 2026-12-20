@@ -14,9 +14,10 @@ import { useAvatarSettings } from '@/lib/avatarSettings';
 import { useSpeechInput } from '@/lib/useSpeechInput';
 import { useRecorderTranscribe } from '@/lib/useRecorderTranscribe';
 import { LOCAL_DESKTOP_URL, localDesktop } from '@/lib/localDesktop';
-import { useRelaySettings, RelaySettings } from '@/lib/relaySettings';
+import { useRelayDevices, deviceLabel, PairedDevice } from '@/lib/relaySettings';
 import { cloudRelay } from '@/lib/cloudRelay';
 import { desktopCall, DesktopContext } from '@/lib/desktopApi';
+import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Send, Mic, Settings2 } from 'lucide-react';
@@ -79,7 +80,8 @@ export default function DesktopControlPage() {
   const [customizing, setCustomizing] = useState(false);
   const [tab, setTab] = useState<Tab>(initialTab);
   const [avatarSettings, updateAvatarSettings] = useAvatarSettings();
-  const [pairing, setPairing] = useRelaySettings();
+  const relay = useRelayDevices();
+  const pairing = relay.active;
   // Local (same machine, lowest latency) wins when configured; otherwise cloud when paired.
   const mode: 'local' | 'cloud' | 'unpaired' = LOCAL_DESKTOP_URL ? 'local' : pairing ? 'cloud' : 'unpaired';
   const ctx: DesktopContext | null = useMemo(
@@ -237,7 +239,7 @@ export default function DesktopControlPage() {
       {customizing && <AvatarCustomizer settings={avatarSettings} onChange={updateAvatarSettings} />}
 
       {!active ? (
-        <PairingForm onPaired={setPairing} />
+        <PairingForm onPaired={relay.add} />
       ) : (
         <>
           <div className="w-full flex items-center justify-between text-xs text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] px-1">
@@ -255,12 +257,17 @@ export default function DesktopControlPage() {
                     // sending now will just throw, not wait. Don't promise behavior that doesn't exist.
                     'Desktop offline — start the assistant on your PC to send commands'}
             </span>
-            {mode === 'cloud' && (
-              <button type="button" className="underline hover:text-foreground" onClick={() => setPairing(null)}>
-                Unpair
-              </button>
-            )}
           </div>
+
+          {mode === 'cloud' && (
+            <DevicesSection
+              devices={relay.devices}
+              activeDeviceId={pairing?.deviceId ?? null}
+              onSelect={relay.setActive}
+              onRemove={relay.remove}
+              onPaired={relay.add}
+            />
+          )}
 
           {/* I10 battery/CPU/mem + I12 emergency stop — a deterministic button, not something
               routed through the chat/LLM path, so it works even if the assistant itself is
@@ -459,11 +466,105 @@ export default function DesktopControlPage() {
 }
 
 /**
+ * The paired desktops (laptop + PC + ...), which one commands go to, and how to drop one. With a
+ * single desktop this is deliberately one plain row with an Unpair link — the same affordance this
+ * page had before multi-device support; the radios only appear once there is a real choice to make.
+ */
+function DevicesSection({
+  devices,
+  activeDeviceId,
+  onSelect,
+  onRemove,
+  onPaired,
+}: {
+  devices: PairedDevice[];
+  activeDeviceId: string | null;
+  onSelect: (deviceId: string) => void;
+  onRemove: (deviceId: string) => void;
+  onPaired: (device: PairedDevice) => void;
+}) {
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [addingAnother, setAddingAnother] = useState(false);
+  const multiple = devices.length > 1;
+
+  async function remove(deviceId: string) {
+    setRemoving(deviceId);
+    setError(null);
+    try {
+      await api.pairing.revoke(deviceId);
+    } catch (e) {
+      // Revoking needs a signed-in Rivly session, but /desktop works on the relay secret alone —
+      // so this can genuinely fail. Still forget the secret locally, and say what didn't happen.
+      setError(
+        `Removed from this browser, but the desktop may still be authorized: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    } finally {
+      setRemoving(null);
+      onRemove(deviceId);
+    }
+  }
+
+  return (
+    <div className="w-full px-1 text-xs flex flex-col gap-1">
+      {multiple && <p className="text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]">Paired desktops</p>}
+      <ul className="flex flex-col">
+        {devices.map((d) => (
+          <li key={d.deviceId} className="flex items-center gap-2 py-0.5">
+            {multiple && (
+              <input
+                type="radio"
+                name="active-desktop"
+                checked={d.deviceId === activeDeviceId}
+                onChange={() => onSelect(d.deviceId)}
+                aria-label={`Control ${deviceLabel(d)}`}
+              />
+            )}
+            <span className="flex-1 truncate font-mono text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)]">
+              {deviceLabel(d)}
+            </span>
+            <button
+              type="button"
+              className="underline text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] hover:text-foreground disabled:opacity-60"
+              disabled={removing === d.deviceId}
+              onClick={() => remove(d.deviceId)}
+            >
+              {removing === d.deviceId ? 'Removing…' : multiple ? `Remove ${deviceLabel(d)}` : 'Unpair'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      {addingAnother ? (
+        <PairingForm
+          onPaired={(d) => {
+            onPaired(d);
+            setAddingAnother(false);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className="self-start underline text-[hsl(230,10%,42%)] dark:text-[hsl(230,10%,55%)] hover:text-foreground"
+          onClick={() => setAddingAnother(true)}
+        >
+          Pair another desktop
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * Manual pairing fallback. The easy path is scanning the QR / opening the link from the desktop's
  * /desktop-relay/pair-page, which carries these values in the URL fragment (never sent to any
- * server) and is consumed by useRelaySettings.
+ * server) and is consumed by useRelayDevices.
  */
-function PairingForm({ onPaired }: { onPaired: (s: RelaySettings) => void }) {
+function PairingForm({ onPaired }: { onPaired: (s: PairedDevice) => void }) {
   const [workerUrl, setWorkerUrl] = useState('');
   const [deviceId, setDeviceId] = useState('');
   const [secret, setSecret] = useState('');

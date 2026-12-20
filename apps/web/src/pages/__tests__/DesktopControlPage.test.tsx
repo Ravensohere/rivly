@@ -108,14 +108,33 @@ vi.mock('@/lib/localDesktop', () => ({
   },
 }));
 
-// Same pattern for the relay pairing hook — a plain tuple, no localStorage/
-// hash-fragment plumbing needs exercising here (relaySettings.ts owns that).
-let pairingValue: { workerUrl: string; deviceId: string; secret: string } | null = null;
-const setPairingMock = vi.fn((v) => {
-  pairingValue = v;
-});
+// Same pattern for the relay pairing hook — plain values, no localStorage/
+// hash-fragment plumbing needs exercising here (relaySettings.test.ts owns the
+// multi-device store itself). `pairingValue` is the ACTIVE device and
+// `extraDevices` the other paired desktops, so single-device tests read exactly
+// as they did before the list landed.
+type TestDevice = { workerUrl: string; deviceId: string; secret: string; label?: string };
+let pairingValue: TestDevice | null = null;
+let extraDevices: TestDevice[] = [];
+const addDeviceMock = vi.fn();
+const removeDeviceMock = vi.fn();
+const setActiveMock = vi.fn();
 vi.mock('@/lib/relaySettings', () => ({
-  useRelaySettings: () => [pairingValue, setPairingMock],
+  useRelayDevices: () => ({
+    devices: pairingValue ? [pairingValue, ...extraDevices] : extraDevices,
+    active: pairingValue,
+    add: addDeviceMock,
+    remove: removeDeviceMock,
+    setActive: setActiveMock,
+  }),
+  deviceLabel: (d: TestDevice) => d.label || `Desktop ••${d.deviceId.slice(-4)}`,
+}));
+
+// Only the revoke call is reachable from this page; FamilyPanel's api.family.* usage is all
+// inside handlers on a tab these tests never open.
+const revokeMock = vi.fn().mockResolvedValue({});
+vi.mock('@/lib/api', () => ({
+  api: { pairing: { revoke: (...args: unknown[]) => revokeMock(...args) } },
 }));
 
 const cloudSendCommandMock = vi.fn();
@@ -134,6 +153,7 @@ describe('DesktopControlPage', () => {
     vi.clearAllMocks();
     localDesktopUrl = undefined;
     pairingValue = null;
+    extraDevices = [];
     commandsResult = { data: [], error: null, refresh: vi.fn() };
     presenceResult = { data: true, error: null, refresh: vi.fn() };
     shellStatusResult = { data: null, error: null, refresh: vi.fn() };
@@ -148,13 +168,13 @@ describe('DesktopControlPage', () => {
     expect(screen.queryByText(/Desktop online/i)).not.toBeInTheDocument();
   });
 
-  it('pairing form submits the three pasted values via setPairing', () => {
+  it('pairing form adds the three pasted values to the device list', () => {
     render(<DesktopControlPage />);
     fireEvent.change(screen.getByPlaceholderText(/Worker URL/i), { target: { value: 'https://w.example.com/' } });
     fireEvent.change(screen.getByPlaceholderText(/Device ID/i), { target: { value: 'dev1' } });
     fireEvent.change(screen.getByPlaceholderText(/Secret/i), { target: { value: 's3cr3t' } });
     fireEvent.click(screen.getByRole('button', { name: /^Pair$/i }));
-    expect(setPairingMock).toHaveBeenCalledWith({ workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' });
+    expect(addDeviceMock).toHaveBeenCalledWith({ workerUrl: 'https://w.example.com', deviceId: 'dev1', secret: 's3cr3t' });
   });
 
   // ── Paired/configured, but the desktop is not currently reachable ──────────
@@ -243,6 +263,64 @@ describe('DesktopControlPage', () => {
     approvalsResult = { data: [{ id: 1, pane_id: null, action_description: 'rm -rf', risk_level: 'high', status: 'pending' }], error: null, refresh: vi.fn() };
     render(<DesktopControlPage />);
     expect(screen.getByRole('tab', { name: 'Approvals (1)' })).toBeInTheDocument();
+  });
+
+  // ── Multi-device: two Novas paired at once (laptop + PC) ───────────────────
+  it('single paired desktop stays a plain one-row Unpair, with no radio to choose between', () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'abcd1234', secret: 's3cr3t' };
+    render(<DesktopControlPage />);
+    expect(screen.getByText('Desktop ••1234')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Unpair$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('lists every paired desktop with the active one selected, by label or short id', () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'abcd1234', secret: 's3cr3t', label: 'Laptop' };
+    extraDevices = [{ workerUrl: 'https://w.example.com', deviceId: 'wxyz9876', secret: 'other' }];
+    render(<DesktopControlPage />);
+    expect(screen.getByText('Laptop')).toBeInTheDocument();
+    expect(screen.getByText('Desktop ••9876')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Control Laptop/i })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Control Desktop ••9876/i })).not.toBeChecked();
+  });
+
+  it('picking another desktop switches the active device rather than re-pairing', () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'abcd1234', secret: 's3cr3t', label: 'Laptop' };
+    extraDevices = [{ workerUrl: 'https://w.example.com', deviceId: 'wxyz9876', secret: 'other', label: 'Studio PC' }];
+    render(<DesktopControlPage />);
+    fireEvent.click(screen.getByRole('radio', { name: /Control Studio PC/i }));
+    expect(setActiveMock).toHaveBeenCalledWith('wxyz9876');
+    expect(addDeviceMock).not.toHaveBeenCalled();
+  });
+
+  it('removing a desktop revokes it on the worker and drops it from local storage', async () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'abcd1234', secret: 's3cr3t', label: 'Laptop' };
+    extraDevices = [{ workerUrl: 'https://w.example.com', deviceId: 'wxyz9876', secret: 'other', label: 'Studio PC' }];
+    render(<DesktopControlPage />);
+    fireEvent.click(screen.getByRole('button', { name: /Remove Studio PC/i }));
+    await vi.waitFor(() => expect(revokeMock).toHaveBeenCalledWith('wxyz9876'));
+    await vi.waitFor(() => expect(removeDeviceMock).toHaveBeenCalledWith('wxyz9876'));
+  });
+
+  it('still forgets the secret locally when the worker revoke fails, and says so instead of silently succeeding', async () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'abcd1234', secret: 's3cr3t' };
+    revokeMock.mockRejectedValueOnce(new Error('User not authenticated'));
+    render(<DesktopControlPage />);
+    fireEvent.click(screen.getByRole('button', { name: /^Unpair$/i }));
+    await vi.waitFor(() => expect(removeDeviceMock).toHaveBeenCalledWith('abcd1234'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/may still be authorized/i);
+  });
+
+  it('offers pairing a second desktop while one is already paired', () => {
+    pairingValue = { workerUrl: 'https://w.example.com', deviceId: 'abcd1234', secret: 's3cr3t' };
+    render(<DesktopControlPage />);
+    expect(screen.queryByPlaceholderText(/Worker URL/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Pair another desktop/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Worker URL/i), { target: { value: 'https://w.example.com' } });
+    fireEvent.change(screen.getByPlaceholderText(/Device ID/i), { target: { value: 'wxyz9876' } });
+    fireEvent.change(screen.getByPlaceholderText(/Secret/i), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Pair$/i }));
+    expect(addDeviceMock).toHaveBeenCalledWith({ workerUrl: 'https://w.example.com', deviceId: 'wxyz9876', secret: 'other' });
   });
 
   // ── Contrast fix (AA, computed by hand — see card handoff) ─────────────────
