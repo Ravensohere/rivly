@@ -1,0 +1,53 @@
+name: iOS device IPA (manual)
+
+# Manual only — a device IPA is only needed when you actually want to install on
+# a phone, not on every push. Keeping it off the push trigger avoids adding more
+# load to the already-scarce macos-latest runner queue the regular CI job uses.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build unsigned device IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web
+        run: npm run build -w @vivly/web
+
+      - name: Sync iOS
+        run: npx cap sync ios
+
+      # No signing identity exists in CI, so code signing is disabled here.
+      # The resulting .app is unsigned — Sideloadly (or AltStore) re-signs it
+      # locally with your own free Apple ID and installs it over USB, which is
+      # how a Mac-less/no-paid-developer-account install actually works.
+      - name: Build unsigned .app for device
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -sdk iphoneos -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r App.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-device-ipa
+          path: App.ipa
+          retention-days: 14
