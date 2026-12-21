@@ -84,6 +84,12 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
   ios-build:
     name: iOS simulator build
     runs-on: macos-latest
@@ -112,4 +118,11 @@ jobs:
           xcodebuild -list -project ios/App/App.xcodeproj
           xcodebuild -project ios/App/App.xcodeproj -scheme App \
             -sdk iphonesimulator -configuration Debug \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-app
+          path: build/Build/Products/Debug-iphonesimulator/App.app
+          retention-days: 14
